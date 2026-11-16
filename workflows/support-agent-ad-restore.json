@@ -1,0 +1,488 @@
+{
+ "name": "Автоматизатор: AD Restore",
+ "nodes": [
+  {
+   "parameters": {
+    "content": "## Автоматизатор: AD Restore\nІнструмент диспетчера: заявки «відновіть/увімкніть доступ людям зі списку» (тип ad_restore визначає ІІ за змістом заявки).\nЗнаходить кожну людину в AD (логін, пошта, ім'я+прізвище), відкидає OU «Уволенные», перевіряє OU і привілейовані групи,\nпише приватну нотатку з планом. Вмикає облікові записи флоу AD Restore Apply після «Погоджую» від IT Адміна.\n\n**DRY_RUN** (Config): true = нічого не змінює.",
+    "height": 220,
+    "width": 640
+   },
+   "type": "n8n-nodes-base.stickyNote",
+   "typeVersion": 1,
+   "position": [
+    -200,
+    -300
+   ],
+   "id": "2ae4c439-f209-539a-99c5-564a9dcd34d0",
+   "name": "Sticky Note"
+  },
+  {
+   "parameters": {
+    "rule": {
+     "interval": [
+      {
+       "field": "minutes",
+       "minutesInterval": 5
+      }
+     ]
+    }
+   },
+   "type": "n8n-nodes-base.scheduleTrigger",
+   "typeVersion": 1.2,
+   "position": [
+    0,
+    0
+   ],
+   "id": "b9241bda-7b61-54e7-b166-95f1ebcb01b9",
+   "name": "Every 5 Min"
+  },
+  {
+   "parameters": {
+    "assignments": {
+     "assignments": [
+      {
+       "id": "a1",
+       "name": "dry_run",
+       "value": true,
+       "type": "boolean"
+      },
+      {
+       "id": "a2",
+       "name": "project_id",
+       "value": "<PROJECT_ID>",
+       "type": "string"
+      },
+      {
+       "id": "a3",
+       "name": "tracker_id",
+       "value": "<TRACKER_ID>",
+       "type": "string"
+      },
+      {
+       "id": "a4",
+       "name": "allowed_author_ids",
+       "value": "<COORDINATOR_IDS>",
+       "type": "string"
+      },
+      {
+       "id": "a5",
+       "name": "scope_dn",
+       "value": "OU=AllUsers,OU=ORG,DC=example,DC=com",
+       "type": "string"
+      },
+      {
+       "id": "a6",
+       "name": "excluded_ou",
+       "value": "OU=Уволенные",
+       "type": "string"
+      },
+      {
+       "id": "a7",
+       "name": "protected_groups",
+       "value": "Domain Admins,Enterprise Admins,Administrators,Schema Admins",
+       "type": "string"
+      },
+      {
+       "id": "a8",
+       "name": "max_users",
+       "value": 10,
+       "type": "number"
+      },
+      {
+       "id": "a9",
+       "name": "pending_days",
+       "value": 7,
+       "type": "number"
+      },
+      {
+       "id": "a10",
+       "name": "admins_group_id",
+       "value": "35",
+       "type": "string"
+      }
+     ]
+    },
+    "options": {}
+   },
+   "type": "n8n-nodes-base.set",
+   "typeVersion": 3.4,
+   "position": [
+    220,
+    0
+   ],
+   "id": "efd4b01b-87e0-54eb-bb99-a134e598687c",
+   "name": "Config"
+  },
+  {
+   "parameters": {
+    "resource": "row",
+    "operation": "get",
+    "dataTableId": {
+     "__rl": true,
+     "mode": "id",
+     "value": "<AUDIT_TABLE>"
+    },
+    "returnAll": true,
+    "matchType": "anyCondition",
+    "filters": {}
+   },
+   "type": "n8n-nodes-base.dataTable",
+   "typeVersion": 1.1,
+   "position": [
+    440,
+    0
+   ],
+   "id": "b7563acc-2d68-520b-8c8b-124925b85b9b",
+   "name": "[Data Table] Get Processed",
+   "alwaysOutputData": true
+  },
+  {
+   "parameters": {
+    "operation": "getAll",
+    "returnAll": true,
+    "filters": {
+     "project_id": "={{ $('Config').first().json.project_id }}",
+     "tracker_id": "={{ $('Config').first().json.tracker_id }}",
+     "status_id": "1"
+    },
+    "options": {}
+   },
+   "type": "n8n-nodes-redmine.redmine",
+   "typeVersion": 1,
+   "position": [
+    660,
+    0
+   ],
+   "id": "20bba11d-5582-507d-a9ea-053af91acf22",
+   "name": "[Redmine] Get New Tickets",
+   "credentials": {
+    "redmineApi": {
+     "id": "<REDMINE_CRED>",
+     "name": "Redmine <ENV> account"
+    }
+   }
+  },
+  {
+   "parameters": {
+    "jsCode": "const cfg = $('Config').first().json;\nconst dry = cfg.dry_run === true || cfg.dry_run === 'true';\nconst allowed = String(cfg.allowed_author_ids).split(',').map(s => s.trim()).filter(Boolean);\nconst everyone = allowed.includes('*');\nconst seen = new Set($('[Data Table] Get Processed').all()\n  .filter(i => i.json.kind !== 'dispatch' && (dry || i.json.dry_run === false)).map(i => String(i.json.ticket_id)));\nconst san = x => String(x).replace(/[*()\\\\\\u0000]/g, '').trim();\nconst LOGIN = /^[a-z0-9][a-z0-9._-]*[a-z0-9]$/;\nconst out = [];\nfor (const t of ($input.first().json.issues || [])) {\n  if ((t.assigned_to && String(t.assigned_to.id) !== String(cfg.admins_group_id)) || seen.has(String(t.id))) continue;\n  const base = { ticket_id: t.id, reason: '' };\n  const esc = reason => out.push({ ...base, kind: 'escalate', reason });\n  if (!(everyone || allowed.includes(String(t.author && t.author.id)))) { esc('автор задачі не входить до списку координаторів'); continue; }\n  const people = (t.ai && Array.isArray(t.ai.people)) ? t.ai.people : [];\n  if (!people.length) { esc('не знайшов у заявці, кому саме відновити доступ'); continue; }\n  if (people.length > Number(cfg.max_users)) { esc(`забагато людей у заявці (${people.length}), максимум ${cfg.max_users}`); continue; }\n  for (const p of people) {\n    const name = String(p.name || '').replace(/[^\\p{L}\\s'’-]/gu, ' ').trim();\n    const nparts = name.toLowerCase().split(/\\s+/).filter(Boolean);\n    const mail = String(p.email || '').toLowerCase().match(/^([^@\\s]+)@(?:example|example)\\./);\n    const raw = [String(p.login || '').toLowerCase().trim(), mail ? mail[1] : ''].filter(x => LOGIN.test(x));\n    const cands = new Set(raw);\n    let lp = null;\n    for (const c of raw) {  // логін із заявки часто скопійований з іншої системи (mdy_x_y): готуємо варіанти\n      const rest = c.replace(/^(mdy|ms)[._]/, ''), ps = rest.split(/[._]/).filter(Boolean);\n      cands.add(rest); cands.add(ps.join('.')); cands.add('ms.' + ps.join('.'));\n      if (ps.length === 2 && !lp) lp = ps;\n    }\n    const pair = nparts.length === 2 ? nparts : lp;\n    out.push({ ...base, kind: 'person', who: name || raw[0] || '(без імені)', cands: [...cands].filter(c => LOGIN.test(c)), pair });\n  }\n}\n// Слоти для пошуку в AD (нода LDAP не приймає фільтр цілком із виразу): до 16 логінів і 12 пар ім'я/прізвище (в обох порядках)\nconst SL = [...new Set(out.flatMap(x => x.cands || []).map(san).filter(Boolean))].slice(0, 16);\nconst PG = [], PS = [];\nfor (const x of out) if (x.pair) for (const [a, b] of [[x.pair[0], x.pair[1]], [x.pair[1], x.pair[0]]]) if (PG.length < 12) { PG.push(san(a)); PS.push(san(b)); }\nwhile (SL.length < 16) SL.push('__none__');\nwhile (PG.length < 12) { PG.push('__none__'); PS.push('__none__'); }\nif (out.length) { out[0].slots = SL; out[0].pg = PG; out[0].ps = PS; }\nreturn out.map(json => ({ json }));"
+   },
+   "type": "n8n-nodes-base.code",
+   "typeVersion": 2,
+   "position": [
+    880,
+    0
+   ],
+   "id": "eaeb0075-5466-5357-b696-b50f3c038513",
+   "name": "Code: Parse Tickets"
+  },
+  {
+   "parameters": {
+    "baseDN": "DC=example,DC=com",
+    "searchFor": "custom",
+    "customFilter": "=(&(objectClass=user)(|(sAMAccountName={{ $('Code: Parse Tickets').first().json.slots[0] }})(sAMAccountName={{ $('Code: Parse Tickets').first().json.slots[1] }})(sAMAccountName={{ $('Code: Parse Tickets').first().json.slots[2] }})(sAMAccountName={{ $('Code: Parse Tickets').first().json.slots[3] }})(sAMAccountName={{ $('Code: Parse Tickets').first().json.slots[4] }})(sAMAccountName={{ $('Code: Parse Tickets').first().json.slots[5] }})(sAMAccountName={{ $('Code: Parse Tickets').first().json.slots[6] }})(sAMAccountName={{ $('Code: Parse Tickets').first().json.slots[7] }})(sAMAccountName={{ $('Code: Parse Tickets').first().json.slots[8] }})(sAMAccountName={{ $('Code: Parse Tickets').first().json.slots[9] }})(sAMAccountName={{ $('Code: Parse Tickets').first().json.slots[10] }})(sAMAccountName={{ $('Code: Parse Tickets').first().json.slots[11] }})(sAMAccountName={{ $('Code: Parse Tickets').first().json.slots[12] }})(sAMAccountName={{ $('Code: Parse Tickets').first().json.slots[13] }})(sAMAccountName={{ $('Code: Parse Tickets').first().json.slots[14] }})(sAMAccountName={{ $('Code: Parse Tickets').first().json.slots[15] }})(&(givenName={{ $('Code: Parse Tickets').first().json.pg[0] }})(sn={{ $('Code: Parse Tickets').first().json.ps[0] }}))(&(givenName={{ $('Code: Parse Tickets').first().json.pg[1] }})(sn={{ $('Code: Parse Tickets').first().json.ps[1] }}))(&(givenName={{ $('Code: Parse Tickets').first().json.pg[2] }})(sn={{ $('Code: Parse Tickets').first().json.ps[2] }}))(&(givenName={{ $('Code: Parse Tickets').first().json.pg[3] }})(sn={{ $('Code: Parse Tickets').first().json.ps[3] }}))(&(givenName={{ $('Code: Parse Tickets').first().json.pg[4] }})(sn={{ $('Code: Parse Tickets').first().json.ps[4] }}))(&(givenName={{ $('Code: Parse Tickets').first().json.pg[5] }})(sn={{ $('Code: Parse Tickets').first().json.ps[5] }}))(&(givenName={{ $('Code: Parse Tickets').first().json.pg[6] }})(sn={{ $('Code: Parse Tickets').first().json.ps[6] }}))(&(givenName={{ $('Code: Parse Tickets').first().json.pg[7] }})(sn={{ $('Code: Parse Tickets').first().json.ps[7] }}))(&(givenName={{ $('Code: Parse Tickets').first().json.pg[8] }})(sn={{ $('Code: Parse Tickets').first().json.ps[8] }}))(&(givenName={{ $('Code: Parse Tickets').first().json.pg[9] }})(sn={{ $('Code: Parse Tickets').first().json.ps[9] }}))(&(givenName={{ $('Code: Parse Tickets').first().json.pg[10] }})(sn={{ $('Code: Parse Tickets').first().json.ps[10] }}))(&(givenName={{ $('Code: Parse Tickets').first().json.pg[11] }})(sn={{ $('Code: Parse Tickets').first().json.ps[11] }}))))",
+    "returnAll": true,
+    "options": {
+     "scope": "sub",
+     "attributes": [
+      "sAMAccountName",
+      "givenName",
+      "sn",
+      "userAccountControl",
+      "memberOf",
+      "lockoutTime"
+     ]
+    }
+   },
+   "type": "n8n-nodes-base.ldap",
+   "typeVersion": 1,
+   "position": [
+    1100,
+    0
+   ],
+   "id": "b63c621d-c586-5260-89c8-f0ae91d42aff",
+   "name": "[AD] Search Users",
+   "credentials": {
+    "ldap": {
+     "id": "<LDAP_CRED>",
+     "name": "LDAP service account"
+    }
+   },
+   "executeOnce": true,
+   "alwaysOutputData": true
+  },
+  {
+   "parameters": {
+    "jsCode": "const cfg = $('Config').first().json;\nconst dry = cfg.dry_run === true || cfg.dry_run === 'true';\nconst scope = ',' + String(cfg.scope_dn).toLowerCase();\nconst protectedGroups = String(cfg.protected_groups).toLowerCase().split(',').map(s => s.trim()).filter(Boolean);\nconst excluded = String(cfg.excluded_ou).toLowerCase().split(';').map(s => s.trim()).filter(Boolean);\nconst one = v => Array.isArray(v) ? v[0] : v;\nconst low = v => String(one(v) || '').toLowerCase();\nconst inExcluded = dn => excluded.some(x => (',' + String(dn).toLowerCase()).includes(',' + x + ','));\nconst ad = $input.all().map(i => i.json).filter(j => j.sAMAccountName);\nreturn $('Code: Parse Tickets').all().map(({ json: t }) => {\n  const r = { ...t, dry_run: dry, action: 'escalate' };\n  if (t.kind === 'escalate') return { json: r };\n  const find = list => {\n    let hits = list.filter(j => (t.cands || []).includes(low(j.sAMAccountName))), via = 'логіном';\n    if (!hits.length && t.pair) {\n      const [g, s] = t.pair;\n      hits = list.filter(j => (low(j.givenName) === g && low(j.sn) === s) || (low(j.givenName) === s && low(j.sn) === g)); via = 'іменем';\n    }\n    return { hits, via };\n  };\n  const alive = ad.filter(j => (',' + String(j.dn).toLowerCase()).endsWith(scope) && !inExcluded(j.dn));  // дублікати поза AllUsers і в «Уволенные» не враховуємо\n  const { hits, via } = find(alive);\n  const tried = (t.cands || []).concat(t.pair ? ['ім\\'я ' + t.pair.join(' ')] : []).join(', ') || 'немає даних для пошуку';\n  const lbl = () => (r.login && r.login !== t.who ? `${t.who} (${r.login})` : t.who);\n  const skip = reason => ({ json: { ...r, action: 'problem', reason: `${lbl()}: ${reason}` } });\n  if (hits.length > 1) return skip(`кілька збігів в AD (${hits.map(h => low(h.sAMAccountName)).join(', ')})`);\n  if (!hits.length) return skip(find(ad).hits.length ? 'знайдено лише в OU «Уволенные» або поза AllUsers, не чіпаю' : `не знайдено в AD (шукав: ${tried})`);\n  const u = hits[0], dn = String(u.dn), login = low(u.sAMAccountName);\n  Object.assign(r, { login, dn, via, name: `${one(u.givenName) || ''} ${one(u.sn) || ''}`.trim() });\n  if (!(',' + dn.toLowerCase()).endsWith(scope)) return skip(`обліковий запис поза дозволеним OU (${dn})`);\n  const groups = [].concat(u.memberOf || []).map(g => String(g).toLowerCase());\n  if (groups.some(g => protectedGroups.some(p => g.startsWith('cn=' + p + ',')))) return skip('привілейована група, змінює тільки людина');\n  const uac = parseInt(one(u.userAccountControl), 10) || 0;\n  const locked = (Number(one(u.lockoutTime)) || 0) > 0;\n  if (!(uac & 2) && !locked) return { json: { ...r, action: 'already', reason: `${lbl()}: уже активний` } };\n  return { json: { ...r, action: 'plan', uac: String(uac), new_uac: String(uac & ~2) } };\n});"
+   },
+   "type": "n8n-nodes-base.code",
+   "typeVersion": 2,
+   "position": [
+    1320,
+    0
+   ],
+   "id": "c8d5cfd7-cbcf-537e-ab52-ffda9dfc8662",
+   "name": "Code: Decide AD Action"
+  },
+  {
+   "parameters": {
+    "jsCode": "const cfg = $('Config').first().json;\nconst g = {};\nfor (const { json: j } of $input.all()) {\n  const t = g[j.ticket_id] = g[j.ticket_id] || { id: j.ticket_id, dry: j.dry_run, plan: [], problems: [], already: [] };\n  if (j.action === 'plan') { if (!t.plan.some(p => p.dn === j.dn)) t.plan.push({ who: j.who, login: j.login, dn: j.dn, name: j.name, via: j.via }); }\n  else if (j.action === 'already') t.already.push(j.reason);\n  else t.problems.push(j.reason || 'невідома причина');\n}\nreturn Object.values(g).map(t => {\n  const lines = t.plan.map(p => `${p.who} -> ${p.login} (знайдено за ${p.via})`);\n  const rest = t.problems.concat(t.already);\n  let note, outcome, payload = '', details;\n  if (t.plan.length) {\n    outcome = 'awaiting_approval';\n    payload = JSON.stringify({ users: t.plan.map(p => ({ login: p.login, dn: p.dn, name: p.name, who: p.who })) });\n    details = lines.join('; ') + (rest.length ? ` | не буде змінено: ${rest.join('; ')}` : '');\n    note = `Агент підготував відновлення доступу (увімкнення облікових записів AD):\\n* ` + lines.join('\\n* ')\n      + (rest.length ? `\\n\\nНе буде змінено, потрібна перевірка людиною:\\n* ` + rest.join('\\n* ') : '')\n      + `\\n\\nДублікати в OU «Уволенные» не чіпаю. Щоб виконати, учасник «IT Адміни» (не автор заявки) пише в задачі коментар «Погоджую»; виконавцем стане той, хто погодив. Через ${cfg.pending_days} днів без підтвердження дію скасовано.`;\n  } else {\n    outcome = 'escalate';\n    details = rest.join('; ') || 'невідома причина';\n    note = `Агент: автоматично не обробляю. Причина: ${details}. Передано адміністраторам.`;\n  }\n  if (t.dry) note = `DRY RUN (змін не внесено). ` + (t.plan.length ? `Агент підготував би відновлення доступу і чекав би «Погоджую»:\\n* ${lines.join('\\n* ')}` + (rest.length ? `\\nНе буде змінено: ${rest.join('; ')}` : '') : `Агент передав би задачу адміністраторам. Причина: ${details}.`);\n  return { json: { ticket_id: t.id, kind: 'ad_restore', note, private: true, assign: !t.dry, logins: t.plan.map(p => p.login).join(','),\n                   outcome, details, payload, dry_run: t.dry, at: new Date().toISOString() } };\n});"
+   },
+   "type": "n8n-nodes-base.code",
+   "typeVersion": 2,
+   "position": [
+    1540,
+    0
+   ],
+   "id": "8469870c-4cbc-5598-a604-2377b96d3d1f",
+   "name": "Code: Build Report"
+  },
+  {
+   "parameters": {
+    "operation": "update",
+    "issueId": "={{ $json.ticket_id }}",
+    "notes": "={{ $json.note }}",
+    "private_notes": "={{ $json.private }}",
+    "additionalFields": {
+     "customFields": {
+      "field": [
+       {
+        "id": "92",
+        "value": "={{ $json.close ? '' : '' }}"
+       }
+      ]
+     },
+     "status_id": "={{ $json.close ? $('Config').first().json.resolved_status_id : undefined }}",
+     "assigned_to_id": "={{ $json.assign ? $('Config').first().json.admins_group_id : ($json.approver_id || undefined) }}"
+    },
+    "options": {}
+   },
+   "type": "n8n-nodes-redmine.redmine",
+   "typeVersion": 1,
+   "position": [
+    1760,
+    0
+   ],
+   "id": "66d3e04c-ecf2-5006-b2f8-cbf5594d13b9",
+   "name": "[Redmine] Update Ticket",
+   "credentials": {
+    "redmineApi": {
+     "id": "<REDMINE_CRED>",
+     "name": "Redmine <ENV> account"
+    }
+   },
+   "onError": "continueRegularOutput"
+  },
+  {
+   "parameters": {
+    "resource": "row",
+    "operation": "insert",
+    "dataTableId": {
+     "__rl": true,
+     "mode": "id",
+     "value": "<AUDIT_TABLE>"
+    },
+    "columns": {
+     "mappingMode": "defineBelow",
+     "matchingColumns": [],
+     "value": {
+      "ticket_id": "={{ $('Code: Build Report').item.json.ticket_id }}",
+      "kind": "={{ $('Code: Build Report').item.json.kind }}",
+      "logins": "={{ $('Code: Build Report').item.json.logins }}",
+      "outcome": "={{ $('Code: Build Report').item.json.outcome }}",
+      "dry_run": "={{ $('Code: Build Report').item.json.dry_run }}",
+      "details": "={{ $('Code: Build Report').item.json.details }}",
+      "at": "={{ $('Code: Build Report').item.json.at }}",
+      "payload": "={{ $('Code: Build Report').item.json.payload }}"
+     },
+     "schema": [
+      {
+       "id": "ticket_id",
+       "displayName": "ticket_id",
+       "required": false,
+       "defaultMatch": false,
+       "display": true,
+       "type": "number",
+       "canBeUsedToMatch": true
+      },
+      {
+       "id": "kind",
+       "displayName": "kind",
+       "required": false,
+       "defaultMatch": false,
+       "display": true,
+       "type": "string",
+       "canBeUsedToMatch": true
+      },
+      {
+       "id": "logins",
+       "displayName": "logins",
+       "required": false,
+       "defaultMatch": false,
+       "display": true,
+       "type": "string",
+       "canBeUsedToMatch": true
+      },
+      {
+       "id": "outcome",
+       "displayName": "outcome",
+       "required": false,
+       "defaultMatch": false,
+       "display": true,
+       "type": "string",
+       "canBeUsedToMatch": true
+      },
+      {
+       "id": "dry_run",
+       "displayName": "dry_run",
+       "required": false,
+       "defaultMatch": false,
+       "display": true,
+       "type": "boolean",
+       "canBeUsedToMatch": true
+      },
+      {
+       "id": "details",
+       "displayName": "details",
+       "required": false,
+       "defaultMatch": false,
+       "display": true,
+       "type": "string",
+       "canBeUsedToMatch": true
+      },
+      {
+       "id": "at",
+       "displayName": "at",
+       "required": false,
+       "defaultMatch": false,
+       "display": true,
+       "type": "string",
+       "canBeUsedToMatch": true
+      },
+      {
+       "id": "payload",
+       "displayName": "payload",
+       "required": false,
+       "defaultMatch": false,
+       "display": true,
+       "type": "string",
+       "canBeUsedToMatch": true
+      }
+     ]
+    },
+    "options": {}
+   },
+   "type": "n8n-nodes-base.dataTable",
+   "typeVersion": 1.1,
+   "position": [
+    1980,
+    0
+   ],
+   "id": "32f78887-7a20-569c-ac39-fa23d4a0e5b6",
+   "name": "[Data Table] Log Result"
+  }
+ ],
+ "connections": {
+  "[Redmine] Update Ticket": {
+   "main": [
+    [
+     {
+      "node": "[Data Table] Log Result",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Every 5 Min": {
+   "main": [
+    [
+     {
+      "node": "Config",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Config": {
+   "main": [
+    [
+     {
+      "node": "[Data Table] Get Processed",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "[Data Table] Get Processed": {
+   "main": [
+    [
+     {
+      "node": "[Redmine] Get New Tickets",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "[Redmine] Get New Tickets": {
+   "main": [
+    [
+     {
+      "node": "Code: Parse Tickets",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Code: Parse Tickets": {
+   "main": [
+    [
+     {
+      "node": "[AD] Search Users",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "[AD] Search Users": {
+   "main": [
+    [
+     {
+      "node": "Code: Decide AD Action",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Code: Decide AD Action": {
+   "main": [
+    [
+     {
+      "node": "Code: Build Report",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Code: Build Report": {
+   "main": [
+    [
+     {
+      "node": "[Redmine] Update Ticket",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  }
+ },
+ "settings": {
+  "executionOrder": "v1"
+ }
+}

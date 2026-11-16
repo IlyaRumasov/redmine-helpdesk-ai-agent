@@ -108,4 +108,4 @@ Equipment Check тепер у папці Support Agent і розглядаєть
 
 ## Для розробника
 
-Усі флоу збираються скриптами `tools/build_*.py`, розгортаються `tools/deploy*.py` (нові флоу створюються вимкненими, у режимі DRY RUN). Тести: `tools/test_*.py`, `tools/run_test_*.py` на тестовому Redmine. Деталі та мапа вузлів: `README.md`.
+Усі флоу збираються скриптами `tools/build_*.py`, спільні частини лежать у `tools/common.py`, а збірка, звірка з живим n8n і викладка робляться одним скриптом `tools/flows.py` (нові флоу створюються вимкненими, у режимі DRY RUN). Тести: `tools/test_*.py`, `tools/run_test_*.py` на тестовому Redmine. Деталі та мапа вузлів: `README.md`.

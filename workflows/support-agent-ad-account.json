@@ -13,7 +13,7 @@
     -200,
     -300
    ],
-   "id": "a04fb2a8-9462-4592-9fe0-83c407659607",
+   "id": "5589c0ba-a341-5f0e-9f92-ddddd1f5409c",
    "name": "Sticky Note"
   },
   {
@@ -33,7 +33,7 @@
     0,
     0
    ],
-   "id": "52814433-d712-47df-9191-3524634d21d8",
+   "id": "f6f60026-0e1d-5f49-963a-0fb6b1a840e3",
    "name": "Every 5 Min"
   },
   {
@@ -104,7 +104,7 @@
     220,
     0
    ],
-   "id": "479ba61a-32d8-42ff-b73e-2cad65c5f610",
+   "id": "9c653d89-ee89-5449-b930-57f54b94c18a",
    "name": "Config"
   },
   {
@@ -126,7 +126,7 @@
     440,
     0
    ],
-   "id": "bf4dface-70be-412c-a5b0-59eee40c0fcd",
+   "id": "c38c5758-a0a2-5b8e-9b44-8bae453078e3",
    "name": "[Data Table] Get Processed",
    "alwaysOutputData": true
   },
@@ -147,7 +147,7 @@
     660,
     0
    ],
-   "id": "d95d7d66-b652-43c0-85d0-3321a7830e19",
+   "id": "cd037207-dad1-5850-abee-da6343951a9b",
    "name": "[Redmine] Get New Tickets",
    "credentials": {
     "redmineApi": {
@@ -166,7 +166,7 @@
     880,
     0
    ],
-   "id": "56c6f6b1-9f5d-4b95-9f88-781a37d7efb0",
+   "id": "48ae1135-e970-5b44-a7bd-14ab61e98e8c",
    "name": "Code: Parse Tickets"
   },
   {
@@ -194,7 +194,7 @@
     1100,
     0
    ],
-   "id": "f11e90ba-4477-4005-83aa-90482b3b3284",
+   "id": "91236cc8-310f-5d41-8382-d9620ace965b",
    "name": "[AD] Search Users",
    "credentials": {
     "ldap": {
@@ -215,7 +215,7 @@
     1320,
     0
    ],
-   "id": "d9055071-3d4c-48c5-b31a-e170861e75ca",
+   "id": "f0b949dd-d028-50c7-9234-3bbc5873a3fe",
    "name": "Code: Decide AD Action"
   },
   {
@@ -260,7 +260,7 @@
     1540,
     0
    ],
-   "id": "37b54196-b741-40b4-8293-4dbe1af060c8",
+   "id": "a4a5030a-ab6c-5856-a8b3-eb6ec3c0f40d",
    "name": "Route by Action"
   },
   {
@@ -286,7 +286,7 @@
     1760,
     -260
    ],
-   "id": "57a567a0-62ae-4fd4-957a-9681fb4607e3",
+   "id": "eeade24f-5c72-5253-9c97-25ca07a68f4a",
    "name": "[AD] Restore Access",
    "credentials": {
     "ldap": {
@@ -308,7 +308,7 @@
     1980,
     -200
    ],
-   "id": "5818bae7-d59d-4f18-bdec-d797f63399da",
+   "id": "98f3a53f-895e-5f11-9214-1002b6e781f1",
    "name": "Mark Done"
   },
   {
@@ -323,7 +323,7 @@
     1980,
     -60
    ],
-   "id": "c0736298-6256-4644-a710-9fbda92298fd",
+   "id": "cb5b5958-5177-5cb2-b166-82d8046d1b74",
    "name": "Mark Failed"
   },
   {
@@ -336,7 +336,7 @@
     2200,
     0
    ],
-   "id": "a21510d0-2d7c-4078-9ba8-725bd3a29c42",
+   "id": "93b8c461-a062-57d5-bf61-109c85a43e3e",
    "name": "Merge Results"
   },
   {
@@ -349,7 +349,7 @@
     2420,
     0
    ],
-   "id": "73d16d75-fc76-4cd1-ad85-2fe50453099d",
+   "id": "d00e9ba9-4a45-559c-b520-455573f65336",
    "name": "Code: Build Report"
   },
   {
@@ -359,6 +359,14 @@
     "notes": "={{ $json.note }}",
     "private_notes": "={{ $json.private }}",
     "additionalFields": {
+     "customFields": {
+      "field": [
+       {
+        "id": "92",
+        "value": "={{ $json.close ? 'Восстановление доступа' : '' }}"
+       }
+      ]
+     },
      "status_id": "={{ $json.close ? $('Config').first().json.resolved_status_id : undefined }}",
      "assigned_to_id": "={{ $json.assign ? $('Config').first().json.admins_group_id : undefined }}"
     },
@@ -370,7 +378,7 @@
     2640,
     0
    ],
-   "id": "7076a1cc-99f9-489f-843d-8a7c761eda67",
+   "id": "6b791948-0204-526e-8114-793726555fe5",
    "name": "[Redmine] Update Ticket",
    "credentials": {
     "redmineApi": {
@@ -485,7 +493,7 @@
     2860,
     0
    ],
-   "id": "39e11287-08d3-4aee-9745-33ae418a4479",
+   "id": "48daadb6-e3fb-50f6-8cd1-6358db9efa91",
    "name": "[Data Table] Log Result"
   }
  ],

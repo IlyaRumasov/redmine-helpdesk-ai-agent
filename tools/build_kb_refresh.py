@@ -5,13 +5,11 @@ Code: Anonymize (порт tools/kb_anonymize.py) -> Gemini Embed -> Code: Build 
 Id точок = uuid5 від номера заявки, як у kb_load.py: повторний запуск перезаписує, а не дублює. Плейбуки (source=playbook) не чіпає.
 Слова для обезличення (імена та стоп-слова) лежать у таблиці n8n kb_name_tokens (word, kind=name|stop).
 
-Запуск: python tools/build_kb_refresh.py  (пише workflows/kb-weekly-refresh.json із заглушками)
+Збірка і викладка: python tools/flows.py (build | diff | push).
 JS-бібліотека ANON_LIB тестується проти Python у tools/test_kb_refresh_parity.py.
 """
-import argparse, json, uuid
-from pathlib import Path
+import json, uuid
 
-ROOT = Path(__file__).resolve().parent.parent
 
 ANON_LIB = r"""
 const W = String.raw`\p{L}\p{N}_`;
@@ -195,15 +193,3 @@ def build(rm_id, rm_name, gem_id, gem_name, names_table, qdrant="http://<QDRANT_
     for a, b in zip(chain, chain[1:]):
         conn[a] = {"main": [[{"node": b, "type": "main", "index": 0}]]}
     return {"name": "Сервіс: KB Weekly Refresh", "nodes": nodes, "connections": conn, "settings": {"executionOrder": "v1", "timezone": "Europe/Kyiv"}}
-
-
-if __name__ == "__main__":
-    ap = argparse.ArgumentParser()
-    for k, d in [("redmine-cred", "<REDMINE_CRED>"), ("redmine-name", "Redmine <ENV> account"), ("gemini-cred", "<GEMINI_CRED>"),
-                 ("gemini-name", "<GEMINI_NAME>"), ("names-table", "<NAME_TOKENS_TABLE>")]:
-        ap.add_argument("--" + k, default=d)
-    ap.add_argument("--out", default=str(ROOT / "workflows" / "kb-weekly-refresh.json"))
-    a = ap.parse_args()
-    wf = build(a.redmine_cred, a.redmine_name, a.gemini_cred, a.gemini_name, a.names_table)
-    Path(a.out).write_text(json.dumps(wf, ensure_ascii=False, indent=1), encoding="utf-8")
-    print("nodes:", len(wf["nodes"]), "->", a.out)

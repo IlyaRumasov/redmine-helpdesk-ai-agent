@@ -4,12 +4,11 @@
 лише після коментаря «Погоджую» від учасника групи «IT Адміни» (не автора заявки).
 Перед зміною ще раз звіряє AD: той самий обліковий запис, у дозволеному OU, пошта не змінилась після підготовки.
 
-Запуск: python tools/build_apply.py [--redmine-cred ID --redmine-name NAME --ldap-cred ID --ldap-name NAME --table-id ID]
+Збірка і викладка: python tools/flows.py (build | diff | push).
 """
-import argparse, json, uuid
-from pathlib import Path
+import json
+from common import Flow, mark_params, HELPERS_JS
 
-ROOT = Path(__file__).resolve().parent.parent
 PORTAL = "https://reset-password.example.com/"
 
 MATCH_JS = r"""
@@ -84,40 +83,7 @@ for (const { json: t } of $('Code: Match Pending').all()) {
 return out;
 """
 
-REPORT_JS = r"""
-const saluteOf = t => {  // як звертається автор заявки, якою мовою пише і як його звати
-  const desc = String(t.description || '');
-  const strip = x => String(x || '').replace(/https?:\/\/\S+|\S+@\S+|\b[\w-]+(?:[._][\w-]+)+\b/g, ' ');
-  const txt = strip(desc).length >= 15 ? strip(desc) : strip(String(t.subject || '') + ' ' + desc);
-  const cyr = (txt.match(/[\u0400-\u04FF]/g) || []).length, lat = (txt.match(/[A-Za-z]/g) || []).length;
-  const lang = lat >= 8 && cyr * 10 < lat ? 'en' : 'uk';  // англійська, якщо кирилиці майже немає
-  const s = (desc || String(t.subject || '')).toLowerCase().replace(/^[^\p{L}\p{N}]+/u, '').slice(0, 80);
-  let hi;
-  if (lang === 'en') hi = /^good\s+morning/.test(s) ? 'Good morning' : /^good\s+afternoon/.test(s) ? 'Good afternoon' : /^good\s+evening/.test(s) ? 'Good evening' : /^hi\b/.test(s) ? 'Hi' : 'Hello';
-  else if (/^(доброго\s+ранку|добрий\s+ранок|доброе\s+утро)/.test(s)) hi = 'Доброго ранку';
-  else if (/^(добрий\s+день|доброго\s+дня|добрый\s+день)/.test(s)) hi = 'Добрий день';
-  else if (/^(добрий\s+вечір|доброго\s+вечора|добрый\s+вечер)/.test(s)) hi = 'Добрий вечір';
-  else if (/^(вітаю|здрастуйте|здравствуйте)/.test(s)) hi = 'Вітаю';
-  else hi = 'Привіт';
-  const nm = String((t.author && t.author.name) || '').trim().split(/\s+/);
-  const name = nm.length === 2 && /^[\p{L}'’-]+$/u.test(nm[1]) ? nm[1] : '';  // у Redmine ім'я у форматі «Прізвище Ім'я»; інші формати без імені
-  return { lang, hi, name };
-};
-const _kh = Number(new Intl.DateTimeFormat('en-GB', { timeZone: 'Europe/Kyiv', hour: 'numeric', hourCycle: 'h23' }).format(new Date()));
-// звертання, мова й ім'я автора: з Code: Parse Tickets (флоу-інструменти) або з тексту заявки (флоу Apply)
-const _salOf = id => {
-  try { const p = $('Code: Parse Tickets').all().find(x => String(x.json.ticket_id) === String(id)); if (p && p.json.salute) return p.json.salute; } catch (e) {}
-  try { for (const { json: h } of $('[Redmine] Get Ticket History').all()) { const i = h.issue || h; if (String(i.id) === String(id)) return saluteOf(i); } } catch (e) {}
-  return { lang: 'uk', hi: 'Привіт', name: '' };
-};
-// лише для публічних відповідей людям (укр. або англ. за мовою заявки); приватні нотатки для адміністраторів без привітань
-const polite = (uk, en, id) => {
-  const s = _salOf(id), nm = s.name ? ', ' + s.name : '';
-  return s.lang === 'en'
-    ? `${s.hi}${nm}! Thank you for your request.\n\n${en || uk}\n\n${_kh < 18 ? 'Have a nice day!' : 'Have a nice evening!'}`
-    : `${s.hi}${nm}! Дякуємо за звернення.\n\n${uk}\n\n${_kh < 18 ? 'Гарного дня!' : 'Гарного вечора!'}`;
-};
-const cfg = $('Config').first().json;
+REPORT_JS = HELPERS_JS + r"""const cfg = $('Config').first().json;
 return $input.all().map(({ json: j }) => {
   const p = j.plan || {};
   const failed = j.done === 'no';
@@ -149,24 +115,13 @@ return $input.all().map(({ json: j }) => {
 def build(rm_id, rm_name, ldap_id, ldap_name, table_id):
     rmc = {"redmineApi": {"id": rm_id, "name": rm_name}}
     ldc = {"ldap": {"id": ldap_id, "name": ldap_name}}
-    nodes, conn = [], {}
-
-    def node(name, type_, params, x, y, ver=1, **extra):
-        n = {"parameters": params, "type": type_, "typeVersion": ver, "position": [x, y], "id": str(uuid.uuid4()), "name": name}
-        n.update(extra)
-        nodes.append(n)
-
-    def link(a, b, out=0, inp=0):
-        m = conn.setdefault(a, {"main": []})["main"]
-        while len(m) <= out:
-            m.append([])
-        m[out].append({"node": b, "type": "main", "index": inp})
+    f = Flow()
+    node, link, nodes, conn = f.node, f.link, f.nodes, f.conn
 
     RM = "n8n-nodes-redmine.redmine"
     cfgv = lambda k: "={{ $('Config').first().json.%s }}" % k
     table = {"__rl": True, "mode": "id", "value": table_id}
-    mark = lambda done: {"mode": "raw", "jsonOutput": "={{ JSON.stringify({ ...$('Code: Decide Apply').item.json, done: '%s', error: %s }) }}"
-                         % (done, "String($json.error || 'невідома помилка')" if done == "no" else "''"), "options": {}}
+    mark = lambda done: mark_params("Code: Decide Apply", done)
 
     node("Sticky Note", "n8n-nodes-base.stickyNote", {"content": (
         "## Автоматизатор: Apply Approved Changes\n"
@@ -175,7 +130,7 @@ def build(rm_id, rm_name, ldap_id, ldap_name, table_id):
         "Закрита задача або 7 днів без підтвердження = зміну скасовано.\n"
         "Зараз: зміна особистої пошти (postOfficeBox).\n\n"
         "**DRY_RUN** (Config): true = нічого не змінює."), "height": 210, "width": 620}, -200, -300)
-    node("Every 5 Min", "n8n-nodes-base.scheduleTrigger", {"rule": {"interval": [{"field": "minutes", "minutesInterval": 5}]}}, 0, 0, ver=1.2)
+    f.every_5_min()
     node("Config", "n8n-nodes-base.set", {"assignments": {"assignments": [
         {"id": "a1", "name": "dry_run", "value": True, "type": "boolean"},
         {"id": "a2", "name": "project_id", "value": "<PROJECT_ID>", "type": "string"},
@@ -185,8 +140,7 @@ def build(rm_id, rm_name, ldap_id, ldap_name, table_id):
         {"id": "a5", "name": "admins_group_id", "value": "35", "type": "string"},
         {"id": "a6", "name": "scope_dn", "value": "OU=AllUsers,OU=ORG,DC=example,DC=com", "type": "string"},
         {"id": "a7", "name": "portal_url", "value": PORTAL, "type": "string"}]}, "options": {}}, 220, 0, ver=3.4)
-    node("[Data Table] Get Log", "n8n-nodes-base.dataTable", {"resource": "row", "operation": "get", "dataTableId": table,
-         "returnAll": True, "matchType": "anyCondition", "filters": {}}, 440, 0, ver=1.1, alwaysOutputData=True)
+    f.table_get("[Data Table] Get Log", table, 440)
     node("Code: Match Pending", "n8n-nodes-base.code", {"jsCode": MATCH_JS.strip()}, 880, 0, ver=2)
     node("[Redmine] Get Ticket History", RM, {"operation": "get", "issueId": "={{ $json.ticket_id }}", "include": ["journals"], "options": {}},
          1100, 0, credentials=rmc)
@@ -208,19 +162,8 @@ def build(rm_id, rm_name, ldap_id, ldap_name, table_id):
     node("Mark Failed", "n8n-nodes-base.set", mark("no"), 2420, -80, ver=3.4)
     node("Merge Results", "n8n-nodes-base.merge", {"numberInputs": 3}, 2640, 0, ver=3.2)
     node("Code: Build Report", "n8n-nodes-base.code", {"jsCode": REPORT_JS.strip()}, 2860, 0, ver=2)
-    node("[Redmine] Update Ticket", RM, {"operation": "update", "issueId": "={{ $json.ticket_id }}", "notes": "={{ $json.note }}",
-         "private_notes": "={{ $json.private }}",
-         "additionalFields": {"customFields": {"field": [{"id": "92", "value": "={{ $json.close ? 'Восстановление доступа' : '' }}"}]},
-                              "status_id": "={{ $json.close ? $('Config').first().json.resolved_status_id : undefined }}",
-                              "assigned_to_id": "={{ $json.assign ? $('Config').first().json.admins_group_id : ($json.approver_id || undefined) }}"},
-         "options": {}}, 3080, 0, credentials=rmc, onError="continueRegularOutput")
-    cols = [("ticket_id", "number"), ("kind", "string"), ("logins", "string"), ("outcome", "string"), ("dry_run", "boolean"),
-            ("details", "string"), ("at", "string"), ("payload", "string")]
-    node("[Data Table] Log Result", "n8n-nodes-base.dataTable", {"resource": "row", "operation": "insert", "dataTableId": table, "columns": {
-        "mappingMode": "defineBelow", "matchingColumns": [],
-        "value": {c: "={{ $('Code: Build Report').item.json.%s }}" % c for c, _ in cols},
-        "schema": [{"id": c, "displayName": c, "required": False, "defaultMatch": False, "display": True, "type": t, "canBeUsedToMatch": True} for c, t in cols]},
-        "options": {}}, 3300, 0, ver=1.1)
+    f.update_ticket(rmc, 3080, issue_type="Восстановление доступа", approver=True)
+    f.log_result(table, 3300)
 
     for a, b in [("Every 5 Min", "Config"), ("Config", "[Data Table] Get Log"), ("[Data Table] Get Log", "Code: Match Pending"), ("Code: Match Pending", "[Redmine] Get Ticket History"),
                  ("[Redmine] Get Ticket History", "[Redmine] Get IT Admins"), ("[Redmine] Get IT Admins", "[AD] Search Users"),
@@ -235,17 +178,3 @@ def build(rm_id, rm_name, ldap_id, ldap_name, table_id):
     link("Mark Done", "Merge Results", 0, 0)
     link("Mark Failed", "Merge Results", 0, 1)
     return {"name": "Автоматизатор: Apply Approved Changes", "nodes": nodes, "connections": conn, "settings": {"executionOrder": "v1"}}
-
-
-if __name__ == "__main__":
-    ap = argparse.ArgumentParser()
-    ap.add_argument("--redmine-cred", default="<REDMINE_CRED>")
-    ap.add_argument("--redmine-name", default="Redmine <ENV> account")
-    ap.add_argument("--ldap-cred", default="<LDAP_CRED>")
-    ap.add_argument("--ldap-name", default="LDAP service account")
-    ap.add_argument("--table-id", default="<AUDIT_TABLE>")
-    ap.add_argument("--out", default=str(ROOT / "workflows" / "support-agent-apply-approved.json"))
-    a = ap.parse_args()
-    wf = build(a.redmine_cred, a.redmine_name, a.ldap_cred, a.ldap_name, a.table_id)
-    Path(a.out).write_text(json.dumps(wf, ensure_ascii=False, indent=1), encoding="utf-8")
-    print("nodes:", len(wf["nodes"]), "->", a.out)

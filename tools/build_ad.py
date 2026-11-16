@@ -5,34 +5,14 @@
   * «Зміна особистої пошти»: готує зміну postOfficeBox і просить підтвердження (виконує флоу build_apply.py після коментаря «Погоджую» від IT-адміна).
 Паролів флоу не бачить і не надсилає. Усе інше передає групі «IT Адміни».
 
-Запуск: python tools/build_ad.py [--redmine-cred ID --redmine-name NAME --ldap-cred ID --ldap-name NAME --table-id ID]
+Збірка і викладка: python tools/flows.py (build | diff | push).
 """
-import argparse, json, uuid
-from pathlib import Path
+import json
+from common import Flow, mark_params, HELPERS_JS, SALUTE_JS
 
-ROOT = Path(__file__).resolve().parent.parent
 PORTAL = "https://reset-password.example.com/"
 
-PARSE_JS = r"""
-const saluteOf = t => {  // як звертається автор заявки, якою мовою пише і як його звати
-  const desc = String(t.description || '');
-  const strip = x => String(x || '').replace(/https?:\/\/\S+|\S+@\S+|\b[\w-]+(?:[._][\w-]+)+\b/g, ' ');
-  const txt = strip(desc).length >= 15 ? strip(desc) : strip(String(t.subject || '') + ' ' + desc);
-  const cyr = (txt.match(/[\u0400-\u04FF]/g) || []).length, lat = (txt.match(/[A-Za-z]/g) || []).length;
-  const lang = lat >= 8 && cyr * 10 < lat ? 'en' : 'uk';  // англійська, якщо кирилиці майже немає
-  const s = (desc || String(t.subject || '')).toLowerCase().replace(/^[^\p{L}\p{N}]+/u, '').slice(0, 80);
-  let hi;
-  if (lang === 'en') hi = /^good\s+morning/.test(s) ? 'Good morning' : /^good\s+afternoon/.test(s) ? 'Good afternoon' : /^good\s+evening/.test(s) ? 'Good evening' : /^hi\b/.test(s) ? 'Hi' : 'Hello';
-  else if (/^(доброго\s+ранку|добрий\s+ранок|доброе\s+утро)/.test(s)) hi = 'Доброго ранку';
-  else if (/^(добрий\s+день|доброго\s+дня|добрый\s+день)/.test(s)) hi = 'Добрий день';
-  else if (/^(добрий\s+вечір|доброго\s+вечора|добрый\s+вечер)/.test(s)) hi = 'Добрий вечір';
-  else if (/^(вітаю|здрастуйте|здравствуйте)/.test(s)) hi = 'Вітаю';
-  else hi = 'Привіт';
-  const nm = String((t.author && t.author.name) || '').trim().split(/\s+/);
-  const name = nm.length === 2 && /^[\p{L}'’-]+$/u.test(nm[1]) ? nm[1] : '';  // у Redmine ім'я у форматі «Прізвище Ім'я»; інші формати без імені
-  return { lang, hi, name };
-};
-const cfg = $('Config').first().json;
+PARSE_JS = SALUTE_JS + r"""const cfg = $('Config').first().json;
 const dry = cfg.dry_run === true || cfg.dry_run === 'true';
 const allowed = String(cfg.allowed_author_ids).split(',').map(s => s.trim()).filter(Boolean);
 const everyone = allowed.includes('*');  // '*' у Config = заявки від усіх авторів (тест)
@@ -143,40 +123,7 @@ return $('Code: Parse Tickets').all().map(({ json: t }) => {
 });
 """
 
-REPORT_JS = r"""
-const saluteOf = t => {  // як звертається автор заявки, якою мовою пише і як його звати
-  const desc = String(t.description || '');
-  const strip = x => String(x || '').replace(/https?:\/\/\S+|\S+@\S+|\b[\w-]+(?:[._][\w-]+)+\b/g, ' ');
-  const txt = strip(desc).length >= 15 ? strip(desc) : strip(String(t.subject || '') + ' ' + desc);
-  const cyr = (txt.match(/[\u0400-\u04FF]/g) || []).length, lat = (txt.match(/[A-Za-z]/g) || []).length;
-  const lang = lat >= 8 && cyr * 10 < lat ? 'en' : 'uk';  // англійська, якщо кирилиці майже немає
-  const s = (desc || String(t.subject || '')).toLowerCase().replace(/^[^\p{L}\p{N}]+/u, '').slice(0, 80);
-  let hi;
-  if (lang === 'en') hi = /^good\s+morning/.test(s) ? 'Good morning' : /^good\s+afternoon/.test(s) ? 'Good afternoon' : /^good\s+evening/.test(s) ? 'Good evening' : /^hi\b/.test(s) ? 'Hi' : 'Hello';
-  else if (/^(доброго\s+ранку|добрий\s+ранок|доброе\s+утро)/.test(s)) hi = 'Доброго ранку';
-  else if (/^(добрий\s+день|доброго\s+дня|добрый\s+день)/.test(s)) hi = 'Добрий день';
-  else if (/^(добрий\s+вечір|доброго\s+вечора|добрый\s+вечер)/.test(s)) hi = 'Добрий вечір';
-  else if (/^(вітаю|здрастуйте|здравствуйте)/.test(s)) hi = 'Вітаю';
-  else hi = 'Привіт';
-  const nm = String((t.author && t.author.name) || '').trim().split(/\s+/);
-  const name = nm.length === 2 && /^[\p{L}'’-]+$/u.test(nm[1]) ? nm[1] : '';  // у Redmine ім'я у форматі «Прізвище Ім'я»; інші формати без імені
-  return { lang, hi, name };
-};
-const _kh = Number(new Intl.DateTimeFormat('en-GB', { timeZone: 'Europe/Kyiv', hour: 'numeric', hourCycle: 'h23' }).format(new Date()));
-// звертання, мова й ім'я автора: з Code: Parse Tickets (флоу-інструменти) або з тексту заявки (флоу Apply)
-const _salOf = id => {
-  try { const p = $('Code: Parse Tickets').all().find(x => String(x.json.ticket_id) === String(id)); if (p && p.json.salute) return p.json.salute; } catch (e) {}
-  try { for (const { json: h } of $('[Redmine] Get Ticket History').all()) { const i = h.issue || h; if (String(i.id) === String(id)) return saluteOf(i); } } catch (e) {}
-  return { lang: 'uk', hi: 'Привіт', name: '' };
-};
-// лише для публічних відповідей людям (укр. або англ. за мовою заявки); приватні нотатки для адміністраторів без привітань
-const polite = (uk, en, id) => {
-  const s = _salOf(id), nm = s.name ? ', ' + s.name : '';
-  return s.lang === 'en'
-    ? `${s.hi}${nm}! Thank you for your request.\n\n${en || uk}\n\n${_kh < 18 ? 'Have a nice day!' : 'Have a nice evening!'}`
-    : `${s.hi}${nm}! Дякуємо за звернення.\n\n${uk}\n\n${_kh < 18 ? 'Гарного дня!' : 'Гарного вечора!'}`;
-};
-const cfg = $('Config').first().json;
+REPORT_JS = HELPERS_JS + r"""const cfg = $('Config').first().json;
 const portal = cfg.portal_url;
 return $input.all().map(({ json: j }) => {
   let note, noteEn = '', kind = j.action, close = false, assign = false, approval = false, payload = '', details = j.reason || '';
@@ -221,18 +168,8 @@ return $input.all().map(({ json: j }) => {
 def build(rm_id, rm_name, ldap_id, ldap_name, table_id):
     rmc = {"redmineApi": {"id": rm_id, "name": rm_name}}
     ldc = {"ldap": {"id": ldap_id, "name": ldap_name}}
-    nodes, conn = [], {}
-
-    def node(name, type_, params, x, y, ver=1, **extra):
-        n = {"parameters": params, "type": type_, "typeVersion": ver, "position": [x, y], "id": str(uuid.uuid4()), "name": name}
-        n.update(extra)
-        nodes.append(n)
-
-    def link(a, b, out=0, inp=0):
-        m = conn.setdefault(a, {"main": []})["main"]
-        while len(m) <= out:
-            m.append([])
-        m[out].append({"node": b, "type": "main", "index": inp})
+    f = Flow()
+    node, link, nodes, conn = f.node, f.link, f.nodes, f.conn
 
     RM = "n8n-nodes-redmine.redmine"
     cfgv = lambda k: "={{ $('Config').first().json.%s }}" % k
@@ -241,8 +178,7 @@ def build(rm_id, rm_name, ldap_id, ldap_name, table_id):
                                              "conditions": [{"id": cid, "leftValue": expr, "rightValue": "",
                                                              "operator": {"type": "boolean", "operation": "true", "singleValue": True}}],
                                              "combinator": "and"}}
-    mark = lambda done: {"mode": "raw", "jsonOutput": "={{ JSON.stringify({ ...$('Code: Decide AD Action').item.json, done: '%s', error: %s }) }}"
-                         % (done, "String($json.error || 'невідома помилка')" if done == "no" else "''"), "options": {}}
+    mark = lambda done: mark_params("Code: Decide AD Action", done)
 
     node("Sticky Note", "n8n-nodes-base.stickyNote", {"content": (
         "## Автоматизатор: AD Account & Personal Mail\n"
@@ -251,7 +187,7 @@ def build(rm_id, rm_name, ldap_id, ldap_name, table_id):
         "* «Зміна особистої пошти»: готує зміну postOfficeBox і просить підтвердження; змінює флоу «Apply Approved Changes» після коментаря «Погоджую» від адміна.\n"
         "Паролі не бачить і не надсилає. Лише в межах OU з Config.scope_dn. Решту передає «IT Адміни».\n\n"
         "**DRY_RUN** (Config): true = нічого не змінює, лише приватна нотатка і запис в аудит."), "height": 230, "width": 600}, -200, -300)
-    node("Every 5 Min", "n8n-nodes-base.scheduleTrigger", {"rule": {"interval": [{"field": "minutes", "minutesInterval": 5}]}}, 0, 0, ver=1.2)
+    f.every_5_min()
     node("Config", "n8n-nodes-base.set", {"assignments": {"assignments": [
         {"id": "a1", "name": "dry_run", "value": True, "type": "boolean"},
         {"id": "a2", "name": "project_id", "value": "<PROJECT_ID>", "type": "string"},
@@ -262,8 +198,7 @@ def build(rm_id, rm_name, ldap_id, ldap_name, table_id):
         {"id": "a7", "name": "portal_url", "value": PORTAL, "type": "string"},
         {"id": "a8", "name": "resolved_status_id", "value": "17", "type": "string"},
         {"id": "a9", "name": "admins_group_id", "value": "35", "type": "string"}]}, "options": {}}, 220, 0, ver=3.4)
-    node("[Data Table] Get Processed", "n8n-nodes-base.dataTable", {"resource": "row", "operation": "get", "dataTableId": table,
-         "returnAll": True, "matchType": "anyCondition", "filters": {}}, 440, 0, ver=1.1, alwaysOutputData=True)
+    f.table_get("[Data Table] Get Processed", table, 440)
     node("[Redmine] Get New Tickets", RM, {"operation": "getAll", "returnAll": True, "filters": {
          "project_id": cfgv("project_id"), "tracker_id": cfgv("tracker_id"), "status_id": "1"}, "options": {}}, 660, 0, credentials=rmc)
     node("Code: Parse Tickets", "n8n-nodes-base.code", {"jsCode": PARSE_JS.strip()}, 880, 0, ver=2)
@@ -283,18 +218,8 @@ def build(rm_id, rm_name, ldap_id, ldap_name, table_id):
     node("Mark Failed", "n8n-nodes-base.set", mark("no"), 1980, -60, ver=3.4)
     node("Merge Results", "n8n-nodes-base.merge", {"numberInputs": 3}, 2200, 0, ver=3.2)
     node("Code: Build Report", "n8n-nodes-base.code", {"jsCode": REPORT_JS.strip()}, 2420, 0, ver=2)
-    node("[Redmine] Update Ticket", RM, {"operation": "update", "issueId": "={{ $json.ticket_id }}", "notes": "={{ $json.note }}",
-         "private_notes": "={{ $json.private }}",
-         "additionalFields": {"customFields": {"field": [{"id": "92", "value": "={{ $json.close ? 'Восстановление доступа' : '' }}"}]},
-                              "status_id": "={{ $json.close ? $('Config').first().json.resolved_status_id : undefined }}",
-                              "assigned_to_id": "={{ $json.assign ? $('Config').first().json.admins_group_id : undefined }}"},
-         "options": {}}, 2640, 0, credentials=rmc, onError="continueRegularOutput")
-    cols = [("ticket_id", "number"), ("kind", "string"), ("logins", "string"), ("outcome", "string"), ("dry_run", "boolean"), ("details", "string"), ("at", "string"), ("payload", "string")]
-    node("[Data Table] Log Result", "n8n-nodes-base.dataTable", {"resource": "row", "operation": "insert", "dataTableId": table, "columns": {
-        "mappingMode": "defineBelow", "matchingColumns": [],
-        "value": {c: "={{ $('Code: Build Report').item.json.%s }}" % c for c, _ in cols},
-        "schema": [{"id": c, "displayName": c, "required": False, "defaultMatch": False, "display": True, "type": t, "canBeUsedToMatch": True} for c, t in cols]},
-        "options": {}}, 2860, 0, ver=1.1)
+    f.update_ticket(rmc, 2640, issue_type="Восстановление доступа")
+    f.log_result(table, 2860)
 
     for a, b in [("Every 5 Min", "Config"), ("Config", "[Data Table] Get Processed"), ("[Data Table] Get Processed", "[Redmine] Get New Tickets"),
                  ("[Redmine] Get New Tickets", "Code: Parse Tickets"), ("Code: Parse Tickets", "[AD] Search Users"),
@@ -309,17 +234,3 @@ def build(rm_id, rm_name, ldap_id, ldap_name, table_id):
     link("Mark Done", "Merge Results", 0, 0)
     link("Mark Failed", "Merge Results", 0, 1)
     return {"name": "Автоматизатор: AD Account & Personal Mail", "nodes": nodes, "connections": conn, "settings": {"executionOrder": "v1"}}
-
-
-if __name__ == "__main__":
-    ap = argparse.ArgumentParser()
-    ap.add_argument("--redmine-cred", default="<REDMINE_CRED>")
-    ap.add_argument("--redmine-name", default="Redmine <ENV> account")
-    ap.add_argument("--ldap-cred", default="<LDAP_CRED>")
-    ap.add_argument("--ldap-name", default="LDAP service account")
-    ap.add_argument("--table-id", default="<AUDIT_TABLE>")
-    ap.add_argument("--out", default=str(ROOT / "workflows" / "support-agent-ad-account.json"))
-    a = ap.parse_args()
-    wf = build(a.redmine_cred, a.redmine_name, a.ldap_cred, a.ldap_name, a.table_id)
-    Path(a.out).write_text(json.dumps(wf, ensure_ascii=False, indent=1), encoding="utf-8")
-    print("nodes:", len(wf["nodes"]), "->", a.out)

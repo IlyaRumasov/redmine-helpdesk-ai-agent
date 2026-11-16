@@ -13,7 +13,7 @@
     -200,
     -300
    ],
-   "id": "732f5dd7-393a-451d-8610-f405d9ae7b66",
+   "id": "5b16542d-517e-5543-b5dc-25b32c99c195",
    "name": "Sticky Note"
   },
   {
@@ -33,7 +33,7 @@
     0,
     0
    ],
-   "id": "c29d63ab-5b83-405c-8485-d7064d148a1d",
+   "id": "8c09dc45-8e32-5ba4-9086-d59b56232e72",
    "name": "Every 5 Min"
   },
   {
@@ -92,7 +92,7 @@
     220,
     0
    ],
-   "id": "fb01c366-ec28-418d-b39b-8f2f577eac03",
+   "id": "de10e7ca-b9d4-5e3d-99dc-05275730ca0e",
    "name": "Config"
   },
   {
@@ -114,7 +114,7 @@
     440,
     0
    ],
-   "id": "8b31b099-9977-4683-9ac5-d2abad65ad60",
+   "id": "5c9396e9-a60d-5a57-8ada-5eabac0096c2",
    "name": "[Data Table] Get Log",
    "alwaysOutputData": true
   },
@@ -128,7 +128,7 @@
     660,
     0
    ],
-   "id": "37901415-cbde-49d9-afa1-31bb7862753d",
+   "id": "82f265cf-8981-59ed-83f9-73cd2fee4699",
    "name": "Code: Match Pending"
   },
   {
@@ -146,7 +146,7 @@
     880,
     0
    ],
-   "id": "220ea94d-55a6-4b28-93c2-a24cfa22da38",
+   "id": "d7eda5bd-3030-5c60-a173-3bbf56577c94",
    "name": "[Redmine] Get Ticket History",
    "credentials": {
     "redmineApi": {
@@ -175,7 +175,7 @@
     1100,
     0
    ],
-   "id": "2571371e-5e00-4344-a845-3fe3431e9e79",
+   "id": "7624f470-c545-5b1b-9e74-fbbaa3f3d0e3",
    "name": "[Redmine] Get IT Admins",
    "credentials": {
     "redmineApi": {
@@ -191,7 +191,7 @@
   },
   {
    "parameters": {
-    "jsCode": "const cfg = $('Config').first().json;\nconst words = String(cfg.approve_words).toLowerCase().split(',').map(s => s.trim()).filter(Boolean);\nconst maxAge = Number(cfg.pending_days) * 86400000;\nconst admins = new Set((($('[Redmine] Get IT Admins').first().json.users) || []).map(u => String(u.id)));\nconst pend = $('Code: Match Pending').all();\nconst hist = $('[Redmine] Get Ticket History').all();\nconst out = [];\npend.forEach(({ json: t }, i) => {\n  const r = { ...t, action: 'escalate', reason: '' };\n  const h = hist[i] && hist[i].json || {};\n  const issue = h.issue || h;\n  if (!issue.id) { out.push({ json: { ...r, reason: 'не вдалося прочитати заявку' } }); return; }\n  const author = String(issue.author && issue.author.id);\n  if ((issue.status && issue.status.is_closed) || ['17', '21'].includes(String(issue.status && issue.status.id))) {\n    out.push({ json: { ...r, action: 'cancel', reason: 'задачу закрито без підтвердження' } }); return;\n  }\n  const isWord = n => words.includes(String(n || '').trim().toLowerCase().replace(/[.!\\s]+$/, ''));\n  const notes = (issue.journals || []).filter(x => String(x.created_on) > String(t.prepared_at) && isWord(x.notes));\n  const ok = notes.filter(x => admins.has(String(x.user && x.user.id)) && String(x.user.id) !== author);\n  if (!ok.length) {\n    if (notes.length) { out.push({ json: { ...r, reason: `підтвердження написав ${notes[0].user.name}, але він не з «IT Адміни» або є автором заявки` } }); return; }\n    if (Date.now() - Date.parse(t.prepared_at) > maxAge) { out.push({ json: { ...r, action: 'cancel', reason: `немає підтвердження понад ${cfg.pending_days} днів` } }); return; }\n    return;  // ще чекаємо\n  }\n  out.push({ json: { ...r, action: 'apply', approved_by: ok[0].user.name } });\n});\nreturn out;"
+    "jsCode": "const cfg = $('Config').first().json;\nconst words = String(cfg.approve_words).toLowerCase().split(',').map(s => s.trim()).filter(Boolean);\nconst maxAge = Number(cfg.pending_days) * 86400000;\nconst admins = new Set((($('[Redmine] Get IT Admins').first().json.users) || []).map(u => String(u.id)));\nconst pend = $('Code: Match Pending').all();\nconst hist = $('[Redmine] Get Ticket History').all();\nconst out = [];\npend.forEach(({ json: t }, i) => {\n  const r = { ...t, action: 'escalate', reason: '' };\n  const h = hist[i] && hist[i].json || {};\n  const issue = h.issue || h;\n  if (!issue.id) { out.push({ json: { ...r, reason: 'не вдалося прочитати заявку' } }); return; }\n  const author = String(issue.author && issue.author.id);\n  if ((issue.status && issue.status.is_closed) || ['17', '21'].includes(String(issue.status && issue.status.id))) {\n    out.push({ json: { ...r, action: 'cancel', reason: 'задачу закрито без підтвердження' } }); return;\n  }\n  const isWord = n => words.includes(String(n || '').trim().toLowerCase().replace(/[.!\\s]+$/, ''));\n  const notes = (issue.journals || []).filter(x => String(x.created_on) > String(t.prepared_at) && isWord(x.notes));\n  const ok = notes.filter(x => admins.has(String(x.user && x.user.id)) && String(x.user.id) !== author);\n  if (!ok.length) {\n    if (notes.length) { out.push({ json: { ...r, reason: `підтвердження написав ${notes[0].user.name}, але він не з «IT Адміни» або є автором заявки` } }); return; }\n    if (Date.now() - Date.parse(t.prepared_at) > maxAge) { out.push({ json: { ...r, action: 'cancel', reason: `немає підтвердження понад ${cfg.pending_days} днів` } }); return; }\n    return;  // ще чекаємо\n  }\n  out.push({ json: { ...r, action: 'apply', approved_by: ok[0].user.name, approver_id: ok[0].user.id } });\n});\nreturn out;"
    },
    "type": "n8n-nodes-base.code",
    "typeVersion": 2,
@@ -199,7 +199,7 @@
     1320,
     0
    ],
-   "id": "f76f1bd0-7417-4e7f-808c-593bf538389a",
+   "id": "962b3e1d-6b1e-5cf6-a438-eb15d69b298e",
    "name": "Code: Decide Apply"
   },
   {
@@ -233,7 +233,7 @@
     1540,
     0
    ],
-   "id": "55513261-95b9-491f-a1cc-1f102120a42a",
+   "id": "1e2af1ee-d869-53a6-9739-945be8c92ea3",
    "name": "Apply Now?"
   },
   {
@@ -248,7 +248,7 @@
     1760,
     -120
    ],
-   "id": "2187201c-3b04-462e-8792-363462996ec6",
+   "id": "549edb95-447c-5b75-a4f3-efd219658480",
    "name": "Split Out Users"
   },
   {
@@ -275,7 +275,7 @@
     1980,
     -120
    ],
-   "id": "b817b377-1d6c-4c2f-89ba-a473c2c1afea",
+   "id": "a48b53e3-c54f-573d-bd7d-ac03176ecb5f",
    "name": "[Redmine] Add To Group",
    "credentials": {
     "httpHeaderAuth": {
@@ -306,7 +306,7 @@
     2200,
     -120
    ],
-   "id": "c616791e-3025-447e-bb1b-dc6e536d8cb8",
+   "id": "50e1066c-259b-5e4e-87bd-550f346c0fc5",
    "name": "[Redmine] Verify Membership",
    "credentials": {
     "httpHeaderAuth": {
@@ -329,12 +329,12 @@
     2420,
     0
    ],
-   "id": "e8ec7925-21d9-4f47-aba9-3a6d679e8a0e",
+   "id": "1b8f8cb9-2386-562b-91cc-43271d164b66",
    "name": "Merge Results"
   },
   {
    "parameters": {
-    "jsCode": "const saluteOf = t => {  // як звертається автор заявки, якою мовою пише і як його звати\n  const desc = String(t.description || '');\n  const strip = x => String(x || '').replace(/https?:\\/\\/\\S+|\\S+@\\S+|\\b[\\w-]+(?:[._][\\w-]+)+\\b/g, ' ');\n  const txt = strip(desc).length >= 15 ? strip(desc) : strip(String(t.subject || '') + ' ' + desc);\n  const cyr = (txt.match(/[\\u0400-\\u04FF]/g) || []).length, lat = (txt.match(/[A-Za-z]/g) || []).length;\n  const lang = lat >= 8 && cyr * 10 < lat ? 'en' : 'uk';  // англійська, якщо кирилиці майже немає\n  const s = (desc || String(t.subject || '')).toLowerCase().replace(/^[^\\p{L}\\p{N}]+/u, '').slice(0, 80);\n  let hi;\n  if (lang === 'en') hi = /^good\\s+morning/.test(s) ? 'Good morning' : /^good\\s+afternoon/.test(s) ? 'Good afternoon' : /^good\\s+evening/.test(s) ? 'Good evening' : /^hi\\b/.test(s) ? 'Hi' : 'Hello';\n  else if (/^(доброго\\s+ранку|добрий\\s+ранок|доброе\\s+утро)/.test(s)) hi = 'Доброго ранку';\n  else if (/^(добрий\\s+день|доброго\\s+дня|добрый\\s+день)/.test(s)) hi = 'Добрий день';\n  else if (/^(добрий\\s+вечір|доброго\\s+вечора|добрый\\s+вечер)/.test(s)) hi = 'Добрий вечір';\n  else if (/^(вітаю|здрастуйте|здравствуйте)/.test(s)) hi = 'Вітаю';\n  else hi = 'Привіт';\n  const nm = String((t.author && t.author.name) || '').trim().split(/\\s+/);\n  const name = nm.length === 2 && /^[\\p{L}'’-]+$/u.test(nm[1]) ? nm[1] : '';  // у Redmine ім'я у форматі «Прізвище Ім'я»; інші формати без імені\n  return { lang, hi, name };\n};\nconst _kh = Number(new Intl.DateTimeFormat('en-GB', { timeZone: 'Europe/Kyiv', hour: 'numeric', hourCycle: 'h23' }).format(new Date()));\n// звертання, мова й ім'я автора: з Code: Parse Tickets (флоу-інструменти) або з тексту заявки (флоу Apply)\nconst _salOf = id => {\n  try { const p = $('Code: Parse Tickets').all().find(x => String(x.json.ticket_id) === String(id)); if (p && p.json.salute) return p.json.salute; } catch (e) {}\n  try { for (const { json: h } of $('[Redmine] Get Ticket History').all()) { const i = h.issue || h; if (String(i.id) === String(id)) return saluteOf(i); } } catch (e) {}\n  return { lang: 'uk', hi: 'Привіт', name: '' };\n};\n// лише для публічних відповідей людям (укр. або англ. за мовою заявки); приватні нотатки для адміністраторів без привітань\nconst polite = (uk, en, id) => {\n  const s = _salOf(id), nm = s.name ? ', ' + s.name : '';\n  return s.lang === 'en'\n    ? `${s.hi}${nm}! Thank you for your request.\\n\\n${en || uk}\\n\\n${_kh < 18 ? 'Have a nice day!' : 'Have a nice evening!'}`\n    : `${s.hi}${nm}! Дякуємо за звернення.\\n\\n${uk}\\n\\n${_kh < 18 ? 'Гарного дня!' : 'Гарного вечора!'}`;\n};\n\nconst cfg = $('Config').first().json;\nconst split = (() => { try { return $('Split Out Users').all(); } catch (e) { return []; } })();\nconst post = (() => { try { return $('[Redmine] Add To Group').all(); } catch (e) { return []; } })();\nconst live = {}, out = [];\nlet k = 0;\nfor (const { json: j } of $input.all()) {\n  if (j.action) { out.push(j); continue; }   // не бойове додавання: сухий запуск, скасування, ескалація\n  const s = split[k].json, p = post[k].json; k++;\n  const member = ((((j.body || {}).user) || {}).groups || []).some(x => String(x.id) === String(cfg.group_id));\n  const t = live[s.ticket_id] = live[s.ticket_id] || { ...s, ok: [], bad: [] };\n  if (member) t.ok.push(s.users.name); else t.bad.push(`${s.users.name} (код ${p.statusCode})`);\n}\nconst rows = out.map(j => {\n  const p = j.plan || {}, names = (p.users || []).map(u => u.name).join(', ');\n  let note, outcome, close = false, assign = false, details = j.reason || '';\n  if (j.action === 'apply') {  // сухий запуск\n    outcome = 'dry_applied'; details = names;\n    note = `DRY RUN (змін не внесено). Агент додав би до групи «${p.group_name}»: ${names}.`;\n  } else if (j.action === 'cancel') {\n    outcome = j.dry_run ? 'dry_cancelled' : 'cancelled';\n    note = `Агент: додавання до групи скасовано (${details}). Якщо воно ще потрібне, створіть нову заявку.`;\n  } else {\n    outcome = j.dry_run ? 'dry_escalate' : 'escalate'; assign = !j.dry_run;\n    note = `Агент: додавання до групи не виконано. Причина: ${details}. Потрібна перевірка людиною.`;\n  }\n  return { ticket_id: j.ticket_id, note, private: true, close, assign, logins: names, outcome, details, payload: JSON.stringify(p), dry_run: j.dry_run };\n});\nfor (const t of Object.values(live)) {\n  const p = t.plan, ok = t.ok.join(', ');\n  let note, outcome, close = false, assign = false, details, pub = false;\n  if (!t.bad.length) {\n    outcome = 'applied'; close = true; pub = true; details = `додано до групи: ${ok}`;\n    note = polite(`${t.ok.length > 1 ? 'Користувачів' : 'Користувача'} ${ok} додано до групи «${p.group_name}». Проєкти за замовчуванням мають з'явитися після повторного входу в Redmine (вийдіть і зайдіть знову).`,\n      `${ok} ${t.ok.length > 1 ? 'have' : 'has'} been added to the \"${p.group_name}\" group. The default projects should appear after you sign out of Redmine and sign in again.`, t.ticket_id);\n  } else {\n    outcome = 'escalate'; assign = true;\n    details = `не вдалося додати: ${t.bad.join(', ')}` + (ok ? `; додано: ${ok}` : '');\n    note = `Агент: додавання до групи виконано не повністю. ${details}. Потрібна перевірка людиною.`;\n  }\n  rows.push({ ticket_id: t.ticket_id, note, private: !pub, close, assign, logins: t.users ? t.users.mail : '', outcome, details, payload: JSON.stringify(p), dry_run: false });\n}\nreturn rows.map(r => ({ json: { ...r, kind: 'group_add', at: new Date().toISOString() } }));"
+    "jsCode": "const saluteOf = t => {  // як звертається автор заявки, якою мовою пише і як його звати\n  const desc = String(t.description || '');\n  const strip = x => String(x || '').replace(/https?:\\/\\/\\S+|\\S+@\\S+|\\b[\\w-]+(?:[._][\\w-]+)+\\b/g, ' ');\n  const txt = strip(desc).length >= 15 ? strip(desc) : strip(String(t.subject || '') + ' ' + desc);\n  const cyr = (txt.match(/[\\u0400-\\u04FF]/g) || []).length, lat = (txt.match(/[A-Za-z]/g) || []).length;\n  const lang = lat >= 8 && cyr * 10 < lat ? 'en' : 'uk';  // англійська, якщо кирилиці майже немає\n  const s = (desc || String(t.subject || '')).toLowerCase().replace(/^[^\\p{L}\\p{N}]+/u, '').slice(0, 80);\n  let hi;\n  if (lang === 'en') hi = /^good\\s+morning/.test(s) ? 'Good morning' : /^good\\s+afternoon/.test(s) ? 'Good afternoon' : /^good\\s+evening/.test(s) ? 'Good evening' : /^hi\\b/.test(s) ? 'Hi' : 'Hello';\n  else if (/^(доброго\\s+ранку|добрий\\s+ранок|доброе\\s+утро)/.test(s)) hi = 'Доброго ранку';\n  else if (/^(добрий\\s+день|доброго\\s+дня|добрый\\s+день)/.test(s)) hi = 'Добрий день';\n  else if (/^(добрий\\s+вечір|доброго\\s+вечора|добрый\\s+вечер)/.test(s)) hi = 'Добрий вечір';\n  else if (/^(вітаю|здрастуйте|здравствуйте)/.test(s)) hi = 'Вітаю';\n  else hi = 'Привіт';\n  const nm = String((t.author && t.author.name) || '').trim().split(/\\s+/);\n  const name = nm.length === 2 && /^[\\p{L}'’-]+$/u.test(nm[1]) ? nm[1] : '';  // у Redmine ім'я у форматі «Прізвище Ім'я»; інші формати без імені\n  return { lang, hi, name };\n};\nconst _kh = Number(new Intl.DateTimeFormat('en-GB', { timeZone: 'Europe/Kyiv', hour: 'numeric', hourCycle: 'h23' }).format(new Date()));\n// звертання, мова й ім'я автора: з Code: Parse Tickets (флоу-інструменти) або з тексту заявки (флоу Apply)\nconst _salOf = id => {\n  try { const p = $('Code: Parse Tickets').all().find(x => String(x.json.ticket_id) === String(id)); if (p && p.json.salute) return p.json.salute; } catch (e) {}\n  try { for (const { json: h } of $('[Redmine] Get Ticket History').all()) { const i = h.issue || h; if (String(i.id) === String(id)) return saluteOf(i); } } catch (e) {}\n  return { lang: 'uk', hi: 'Привіт', name: '' };\n};\n// лише для публічних відповідей людям (укр. або англ. за мовою заявки); приватні нотатки для адміністраторів без привітань\nconst polite = (uk, en, id) => {\n  const s = _salOf(id), nm = s.name ? ', ' + s.name : '';\n  return s.lang === 'en'\n    ? `${s.hi}${nm}! Thank you for your request.\\n\\n${en || uk}\\n\\n${_kh < 18 ? 'Have a nice day!' : 'Have a nice evening!'}`\n    : `${s.hi}${nm}! Дякуємо за звернення.\\n\\n${uk}\\n\\n${_kh < 18 ? 'Гарного дня!' : 'Гарного вечора!'}`;\n};\n\nconst cfg = $('Config').first().json;\nconst split = (() => { try { return $('Split Out Users').all(); } catch (e) { return []; } })();\nconst post = (() => { try { return $('[Redmine] Add To Group').all(); } catch (e) { return []; } })();\nconst live = {}, out = [];\nlet k = 0;\nfor (const { json: j } of $input.all()) {\n  if (j.action) { out.push(j); continue; }   // не бойове додавання: сухий запуск, скасування, ескалація\n  const s = split[k].json, p = post[k].json; k++;\n  const member = ((((j.body || {}).user) || {}).groups || []).some(x => String(x.id) === String(cfg.group_id));\n  const t = live[s.ticket_id] = live[s.ticket_id] || { ...s, ok: [], bad: [] };\n  if (member) t.ok.push(s.users.name); else t.bad.push(`${s.users.name} (код ${p.statusCode})`);\n}\nconst rows = out.map(j => {\n  const p = j.plan || {}, names = (p.users || []).map(u => u.name).join(', ');\n  let note, outcome, close = false, assign = false, details = j.reason || '';\n  if (j.action === 'apply') {  // сухий запуск\n    outcome = 'dry_applied'; details = names;\n    note = `DRY RUN (змін не внесено). Агент додав би до групи «${p.group_name}»: ${names}.`;\n  } else if (j.action === 'cancel') {\n    outcome = j.dry_run ? 'dry_cancelled' : 'cancelled';\n    note = `Агент: додавання до групи скасовано (${details}). Якщо воно ще потрібне, створіть нову заявку.`;\n  } else {\n    outcome = j.dry_run ? 'dry_escalate' : 'escalate'; assign = !j.dry_run;\n    note = `Агент: додавання до групи не виконано. Причина: ${details}. Потрібна перевірка людиною.`;\n  }\n  return { ticket_id: j.ticket_id, note, private: true, close, assign, logins: names, outcome, details, payload: JSON.stringify(p), dry_run: j.dry_run };\n});\nfor (const t of Object.values(live)) {\n  const p = t.plan, ok = t.ok.join(', ');\n  let note, outcome, close = false, assign = false, details, pub = false;\n  if (!t.bad.length) {\n    outcome = 'applied'; close = true; pub = true; details = `додано до групи: ${ok}, підтвердив ${t.approved_by}`;\n    note = polite(`${t.ok.length > 1 ? 'Користувачів' : 'Користувача'} ${ok} додано до групи «${p.group_name}». Проєкти за замовчуванням мають з'явитися після повторного входу в Redmine (вийдіть і зайдіть знову).`,\n      `${ok} ${t.ok.length > 1 ? 'have' : 'has'} been added to the \"${p.group_name}\" group. The default projects should appear after you sign out of Redmine and sign in again.`, t.ticket_id);\n  } else {\n    outcome = 'escalate'; assign = true;\n    details = `не вдалося додати: ${t.bad.join(', ')}` + (ok ? `; додано: ${ok}` : '');\n    note = `Агент: додавання до групи виконано не повністю. ${details}. Потрібна перевірка людиною.`;\n  }\n  rows.push({ ticket_id: t.ticket_id, note, private: !pub, close, assign, approver_id: close ? t.approver_id : undefined, logins: t.users ? t.users.mail : '', outcome, details, payload: JSON.stringify(p), dry_run: false });\n}\nreturn rows.map(r => ({ json: { ...r, kind: 'group_add', at: new Date().toISOString() } }));"
    },
    "type": "n8n-nodes-base.code",
    "typeVersion": 2,
@@ -342,7 +342,7 @@
     2640,
     0
    ],
-   "id": "fce65f6c-1fe7-4eff-90af-f7f8073ecc50",
+   "id": "b8b0e1e3-d042-5b47-b35d-26260dce8fdc",
    "name": "Code: Build Report"
   },
   {
@@ -352,8 +352,16 @@
     "notes": "={{ $json.note }}",
     "private_notes": "={{ $json.private }}",
     "additionalFields": {
+     "customFields": {
+      "field": [
+       {
+        "id": "92",
+        "value": "={{ $json.close ? 'Выдача/передача доступа' : '' }}"
+       }
+      ]
+     },
      "status_id": "={{ $json.close ? $('Config').first().json.resolved_status_id : undefined }}",
-     "assigned_to_id": "={{ $json.assign ? $('Config').first().json.admins_group_id : undefined }}"
+     "assigned_to_id": "={{ $json.assign ? $('Config').first().json.admins_group_id : ($json.approver_id || undefined) }}"
     },
     "options": {}
    },
@@ -363,7 +371,7 @@
     2860,
     0
    ],
-   "id": "f9ada40e-1c64-4d34-b5f3-0e1be3117301",
+   "id": "3b22294a-587a-50ab-a3b9-5725fa44cfc3",
    "name": "[Redmine] Update Ticket",
    "credentials": {
     "redmineApi": {
@@ -478,7 +486,7 @@
     3080,
     0
    ],
-   "id": "91eef2ef-c724-466a-84b7-b5c6e09f1b1e",
+   "id": "8b4d92b3-a81e-5bed-9e1c-1c60a2717396",
    "name": "[Data Table] Log Result"
   }
  ],

@@ -13,7 +13,7 @@
     -200,
     -260
    ],
-   "id": "a931a7a5-83b4-41fc-9c72-ba42d3f1aa7f",
+   "id": "1e58038a-f0e8-5eac-b57b-12fa654ec7a0",
    "name": "Sticky Note"
   },
   {
@@ -33,7 +33,7 @@
     0,
     0
    ],
-   "id": "accd7b21-0487-4b54-830a-192560a12573",
+   "id": "a0b47d2e-b9a7-5a5e-b167-8b8e25f9b011",
    "name": "Every 5 Min"
   },
   {
@@ -92,7 +92,7 @@
     220,
     0
    ],
-   "id": "376c854f-2716-46b2-829e-bd0a17b23e9b",
+   "id": "e3b56f2a-fb8d-5394-a921-4aeb575c97f2",
    "name": "Config"
   },
   {
@@ -112,7 +112,7 @@
     440,
     0
    ],
-   "id": "945988f8-5f7b-470e-9e82-a58f388b5387",
+   "id": "ea3cfa76-1b07-53e1-a603-be427eaaa34b",
    "name": "[Redmine] Get Locked IT Admins",
    "credentials": {
     "redmineApi": {
@@ -141,7 +141,7 @@
     660,
     0
    ],
-   "id": "bc721c9b-4b40-437b-8ec5-b6a3c66921dd",
+   "id": "621c6117-7c0c-5406-a937-e1fd85fc6277",
    "name": "[Data Table] Get Processed",
    "alwaysOutputData": true
   },
@@ -162,7 +162,7 @@
     880,
     0
    ],
-   "id": "71d66c49-2af6-4ef2-90ca-eb408f17013c",
+   "id": "6d15cb1a-1d01-5c9d-8c92-9f220d875bf6",
    "name": "[Redmine] Get New Tickets",
    "credentials": {
     "redmineApi": {
@@ -181,7 +181,7 @@
     1100,
     0
    ],
-   "id": "e2c581bb-9a2d-41b9-ae12-9b4e419ea814",
+   "id": "44a04f19-fad8-57ea-9bf6-a4f1025c3ff7",
    "name": "Code: Parse Tickets"
   },
   {
@@ -246,7 +246,7 @@
     1320,
     0
    ],
-   "id": "2cdf82e8-7ddc-4bd2-834d-438c2024abe3",
+   "id": "56da5512-c950-57ba-ab9b-8eb0e92d894b",
    "name": "Route by Type"
   },
   {
@@ -261,7 +261,7 @@
     1540,
     -120
    ],
-   "id": "0f660d14-d44d-4315-9972-71c3890fb646",
+   "id": "b0b453b5-a266-577a-9407-5d6badebf2b6",
    "name": "Split Out Logins"
   },
   {
@@ -281,7 +281,7 @@
     1760,
     -120
    ],
-   "id": "5bde006c-659f-4bef-80e5-00f029097f24",
+   "id": "1fe3e740-b6eb-5263-a077-2b0f1155c55a",
    "name": "[Redmine] Find Locked User",
    "credentials": {
     "redmineApi": {
@@ -293,7 +293,34 @@
   },
   {
    "parameters": {
-    "jsCode": "const ins = $('Split Out Logins').all();\nconst found = $input.all();\nif (ins.length !== found.length) throw new Error(`Пошук повернув ${found.length} відповідей на ${ins.length} логінів`);\nconst admins = new Set((($('[Redmine] Get Locked IT Admins').first().json.users) || []).map(u => String(u.id)));\nreturn ins.map((it, i) => {\n  const login = it.json.logins;\n  const users = ((found[i].json.users) || []).filter(u => String(u.login).toLowerCase() === login);\n  const r = { ticket_id: it.json.ticket_id, login, user_id: null, action: 'skip', blocked: false,\n              reason: 'не знайдено серед заблокованих (такого логіну немає або обліковка вже активна)' };\n  if (users.length > 1) r.reason = 'кілька збігів за логіном';\n  else if (users.length === 1) {\n    const u = users[0];\n    r.user_id = u.id;\n    if (u.admin) { r.blocked = true; r.reason = 'адміністратор Redmine, розблоковує тільки людина'; }\n    else if (admins.has(String(u.id))) { r.blocked = true; r.reason = 'входить до групи IT, розблоковує тільки людина'; }\n    else { r.action = 'unlock'; r.reason = ''; }\n  }\n  return { json: r };\n});"
+    "resource": "user",
+    "operation": "getAll",
+    "returnAll": true,
+    "filters": {
+     "name": "={{ $('Split Out Logins').item.json.logins }}",
+     "status": "1"
+    },
+    "options": {}
+   },
+   "type": "n8n-nodes-redmine.redmine",
+   "typeVersion": 1,
+   "position": [
+    1870,
+    -20
+   ],
+   "id": "45d54668-b324-577d-b725-07ee358346e0",
+   "name": "[Redmine] Find Active User",
+   "credentials": {
+    "redmineApi": {
+     "id": "<REDMINE_CRED>",
+     "name": "Redmine <ENV> account"
+    }
+   },
+   "alwaysOutputData": true
+  },
+  {
+   "parameters": {
+    "jsCode": "const ins = $('Split Out Logins').all();\nconst found = $('[Redmine] Find Locked User').all();\nconst act = $input.all();\nif (ins.length !== found.length || ins.length !== act.length) throw new Error(`Пошук повернув ${found.length} і ${act.length} відповідей на ${ins.length} логінів`);\nconst admins = new Set((($('[Redmine] Get Locked IT Admins').first().json.users) || []).map(u => String(u.id)));\nreturn ins.map((it, i) => {\n  const login = it.json.logins;\n  const users = ((found[i].json.users) || []).filter(u => String(u.login).toLowerCase() === login);\n  const active = ((act[i].json.users) || []).some(u => String(u.login).toLowerCase() === login);\n  const r = { ticket_id: it.json.ticket_id, login, user_id: null, action: 'skip', blocked: false, code: active ? 'active' : 'missing',\n              reason: active ? 'обліковий запис уже активний у Redmine, розблоковувати нічого (можливо, потрібен пароль, а не розблокування)'\n                             : 'облікового запису в Redmine немає: людина ще не входила під корпоративним обліковим записом або логін написано з помилкою (перевірте AD і попросіть увійти в Redmine)' };\n  if (users.length > 1) { r.code = 'other'; r.reason = 'кілька збігів за логіном'; }\n  else if (users.length === 1) {\n    const u = users[0];\n    r.user_id = u.id; r.code = 'other';\n    if (u.admin) { r.blocked = true; r.reason = 'адміністратор Redmine, розблоковує тільки людина'; }\n    else if (admins.has(String(u.id))) { r.blocked = true; r.reason = 'входить до групи IT, розблоковує тільки людина'; }\n    else { r.action = 'unlock'; r.reason = ''; }\n  }\n  return { json: r };\n});"
    },
    "type": "n8n-nodes-base.code",
    "typeVersion": 2,
@@ -301,7 +328,7 @@
     1980,
     -120
    ],
-   "id": "4bbf961c-1496-4598-845b-24c319365e34",
+   "id": "459a51f6-5d18-5d05-b387-fb1782959362",
    "name": "Code: Decide Unlock"
   },
   {
@@ -335,7 +362,7 @@
     2200,
     -120
    ],
-   "id": "7b9fdc7b-9538-4be7-9995-f6e3ec6f6f41",
+   "id": "77fef895-a69e-57e4-b4d2-a914c5bd20cc",
    "name": "Can Unlock Live?"
   },
   {
@@ -354,7 +381,7 @@
     2420,
     -220
    ],
-   "id": "0f7e1015-619d-480a-aa4b-86c7f285e454",
+   "id": "5cce618c-662f-5a2f-b420-a7b15e392647",
    "name": "[Redmine] Unlock User",
    "credentials": {
     "redmineApi": {
@@ -402,7 +429,7 @@
     2640,
     -260
    ],
-   "id": "12a36826-b12a-4e1f-a2aa-82c13db736fb",
+   "id": "a1da272b-7147-5c79-b214-7a8ea4f7b4c5",
    "name": "Mark Unlocked"
   },
   {
@@ -449,7 +476,7 @@
     2640,
     -120
    ],
-   "id": "52d42147-28c5-47d7-8a0a-781f6d120024",
+   "id": "2e40b53d-b0a0-51e9-ab1c-ec4169d18863",
    "name": "Mark Unlock Failed"
   },
   {
@@ -462,12 +489,12 @@
     2860,
     0
    ],
-   "id": "4d3ab446-20cd-4089-9244-20005edf8387",
+   "id": "2942562e-75d1-54e4-b9a2-4133aeccfad7",
    "name": "Merge Results"
   },
   {
    "parameters": {
-    "jsCode": "const saluteOf = t => {  // як звертається автор заявки, якою мовою пише і як його звати\n  const desc = String(t.description || '');\n  const strip = x => String(x || '').replace(/https?:\\/\\/\\S+|\\S+@\\S+|\\b[\\w-]+(?:[._][\\w-]+)+\\b/g, ' ');\n  const txt = strip(desc).length >= 15 ? strip(desc) : strip(String(t.subject || '') + ' ' + desc);\n  const cyr = (txt.match(/[\\u0400-\\u04FF]/g) || []).length, lat = (txt.match(/[A-Za-z]/g) || []).length;\n  const lang = lat >= 8 && cyr * 10 < lat ? 'en' : 'uk';  // англійська, якщо кирилиці майже немає\n  const s = (desc || String(t.subject || '')).toLowerCase().replace(/^[^\\p{L}\\p{N}]+/u, '').slice(0, 80);\n  let hi;\n  if (lang === 'en') hi = /^good\\s+morning/.test(s) ? 'Good morning' : /^good\\s+afternoon/.test(s) ? 'Good afternoon' : /^good\\s+evening/.test(s) ? 'Good evening' : /^hi\\b/.test(s) ? 'Hi' : 'Hello';\n  else if (/^(доброго\\s+ранку|добрий\\s+ранок|доброе\\s+утро)/.test(s)) hi = 'Доброго ранку';\n  else if (/^(добрий\\s+день|доброго\\s+дня|добрый\\s+день)/.test(s)) hi = 'Добрий день';\n  else if (/^(добрий\\s+вечір|доброго\\s+вечора|добрый\\s+вечер)/.test(s)) hi = 'Добрий вечір';\n  else if (/^(вітаю|здрастуйте|здравствуйте)/.test(s)) hi = 'Вітаю';\n  else hi = 'Привіт';\n  const nm = String((t.author && t.author.name) || '').trim().split(/\\s+/);\n  const name = nm.length === 2 && /^[\\p{L}'’-]+$/u.test(nm[1]) ? nm[1] : '';  // у Redmine ім'я у форматі «Прізвище Ім'я»; інші формати без імені\n  return { lang, hi, name };\n};\nconst _kh = Number(new Intl.DateTimeFormat('en-GB', { timeZone: 'Europe/Kyiv', hour: 'numeric', hourCycle: 'h23' }).format(new Date()));\n// звертання, мова й ім'я автора: з Code: Parse Tickets (флоу-інструменти) або з тексту заявки (флоу Apply)\nconst _salOf = id => {\n  try { const p = $('Code: Parse Tickets').all().find(x => String(x.json.ticket_id) === String(id)); if (p && p.json.salute) return p.json.salute; } catch (e) {}\n  try { for (const { json: h } of $('[Redmine] Get Ticket History').all()) { const i = h.issue || h; if (String(i.id) === String(id)) return saluteOf(i); } } catch (e) {}\n  return { lang: 'uk', hi: 'Привіт', name: '' };\n};\n// лише для публічних відповідей людям (укр. або англ. за мовою заявки); приватні нотатки для адміністраторів без привітань\nconst polite = (uk, en, id) => {\n  const s = _salOf(id), nm = s.name ? ', ' + s.name : '';\n  return s.lang === 'en'\n    ? `${s.hi}${nm}! Thank you for your request.\\n\\n${en || uk}\\n\\n${_kh < 18 ? 'Have a nice day!' : 'Have a nice evening!'}`\n    : `${s.hi}${nm}! Дякуємо за звернення.\\n\\n${uk}\\n\\n${_kh < 18 ? 'Гарного дня!' : 'Гарного вечора!'}`;\n};\nconst cfg = $('Config').first().json;\nconst dry = cfg.dry_run === true || cfg.dry_run === 'true';\nconst g = {};\nfor (const { json: j } of $input.all()) {\n  const t = g[j.ticket_id] = g[j.ticket_id] || { id: j.ticket_id, unlock: [], failed: [], esc: null };\n  if (j.kind === 'escalate') t.esc = j.reason;\n  else if (j.action === 'unlock') {\n    if (dry || j.unlocked === 'yes') t.unlock.push(j.login);\n    else t.failed.push(`${j.login}: помилка розблокування (${j.error})`);\n  } else t.failed.push(`${j.login}: ${j.reason}`);\n}\nconst out = Object.values(g).map(t => {\n  const logins = t.unlock.join(', ');\n  const failed = t.failed.join('; ');\n  let note, noteEn = '', kind, close = false, assign = false;\n  if (t.esc) {\n    kind = 'escalate'; assign = true;\n    note = `Агент: автоматично не обробляю. Причина: ${t.esc}. Передано адміністраторам.`;\n  } else if (t.unlock.length && !t.failed.length) {\n    kind = 'unlock'; close = true;\n    note = `Обліковий запис у Redmine розблоковано: ${logins}.`;\n    noteEn = `Your Redmine account has been unlocked: ${logins}.`;\n  } else {\n    kind = 'escalate'; assign = true;\n    note = `Агент: розблоковано: ${logins || 'ніхто'}. Не вдалося: ${failed}. Потрібна перевірка людиною, задачу передано адміністраторам.`;\n  }\n  const details = t.esc || failed;\n  if (dry) {\n    note = `DRY RUN (змін не внесено). Агент ${kind === 'unlock' ? 'розблокував би ' + logins + ' і закрив би задачу' : 'передав би задачу адміністраторам'}. ${t.esc ? 'Причина: ' + t.esc : (failed ? 'Не вдалося б: ' + failed : '')}`.trim();\n    close = false; assign = false;\n  }\n  return { json: { ticket_id: t.id, kind, note: (dry || kind === 'escalate') ? note : polite(note, noteEn, t.id), private: dry || kind === 'escalate', close, assign,\n                   logins, outcome: kind, details, dry_run: dry, at: new Date().toISOString() } };\n});\nreturn out;"
+    "jsCode": "const saluteOf = t => {  // як звертається автор заявки, якою мовою пише і як його звати\n  const desc = String(t.description || '');\n  const strip = x => String(x || '').replace(/https?:\\/\\/\\S+|\\S+@\\S+|\\b[\\w-]+(?:[._][\\w-]+)+\\b/g, ' ');\n  const txt = strip(desc).length >= 15 ? strip(desc) : strip(String(t.subject || '') + ' ' + desc);\n  const cyr = (txt.match(/[\\u0400-\\u04FF]/g) || []).length, lat = (txt.match(/[A-Za-z]/g) || []).length;\n  const lang = lat >= 8 && cyr * 10 < lat ? 'en' : 'uk';  // англійська, якщо кирилиці майже немає\n  const s = (desc || String(t.subject || '')).toLowerCase().replace(/^[^\\p{L}\\p{N}]+/u, '').slice(0, 80);\n  let hi;\n  if (lang === 'en') hi = /^good\\s+morning/.test(s) ? 'Good morning' : /^good\\s+afternoon/.test(s) ? 'Good afternoon' : /^good\\s+evening/.test(s) ? 'Good evening' : /^hi\\b/.test(s) ? 'Hi' : 'Hello';\n  else if (/^(доброго\\s+ранку|добрий\\s+ранок|доброе\\s+утро)/.test(s)) hi = 'Доброго ранку';\n  else if (/^(добрий\\s+день|доброго\\s+дня|добрый\\s+день)/.test(s)) hi = 'Добрий день';\n  else if (/^(добрий\\s+вечір|доброго\\s+вечора|добрый\\s+вечер)/.test(s)) hi = 'Добрий вечір';\n  else if (/^(вітаю|здрастуйте|здравствуйте)/.test(s)) hi = 'Вітаю';\n  else hi = 'Привіт';\n  const nm = String((t.author && t.author.name) || '').trim().split(/\\s+/);\n  const name = nm.length === 2 && /^[\\p{L}'’-]+$/u.test(nm[1]) ? nm[1] : '';  // у Redmine ім'я у форматі «Прізвище Ім'я»; інші формати без імені\n  return { lang, hi, name };\n};\nconst _kh = Number(new Intl.DateTimeFormat('en-GB', { timeZone: 'Europe/Kyiv', hour: 'numeric', hourCycle: 'h23' }).format(new Date()));\n// звертання, мова й ім'я автора: з Code: Parse Tickets (флоу-інструменти) або з тексту заявки (флоу Apply)\nconst _salOf = id => {\n  try { const p = $('Code: Parse Tickets').all().find(x => String(x.json.ticket_id) === String(id)); if (p && p.json.salute) return p.json.salute; } catch (e) {}\n  try { for (const { json: h } of $('[Redmine] Get Ticket History').all()) { const i = h.issue || h; if (String(i.id) === String(id)) return saluteOf(i); } } catch (e) {}\n  return { lang: 'uk', hi: 'Привіт', name: '' };\n};\n// лише для публічних відповідей людям (укр. або англ. за мовою заявки); приватні нотатки для адміністраторів без привітань\nconst polite = (uk, en, id) => {\n  const s = _salOf(id), nm = s.name ? ', ' + s.name : '';\n  return s.lang === 'en'\n    ? `${s.hi}${nm}! Thank you for your request.\\n\\n${en || uk}\\n\\n${_kh < 18 ? 'Have a nice day!' : 'Have a nice evening!'}`\n    : `${s.hi}${nm}! Дякуємо за звернення.\\n\\n${uk}\\n\\n${_kh < 18 ? 'Гарного дня!' : 'Гарного вечора!'}`;\n};\nconst cfg = $('Config').first().json;\nconst dry = cfg.dry_run === true || cfg.dry_run === 'true';\nconst g = {};\nfor (const { json: j } of $input.all()) {\n  const t = g[j.ticket_id] = g[j.ticket_id] || { id: j.ticket_id, unlock: [], failed: [], esc: null, active: [], missing: [], other: 0 };\n  if (j.kind === 'escalate') t.esc = j.reason;\n  else if (j.action === 'unlock') {\n    if (dry || j.unlocked === 'yes') t.unlock.push(j.login);\n    else t.failed.push(`${j.login}: помилка розблокування (${j.error})`);\n  } else { t.failed.push(`${j.login}: ${j.reason}`); if (j.code === 'active') t.active.push(j.login); else if (j.code === 'missing') t.missing.push(j.login); else t.other++; }\n}\nconst out = Object.values(g).map(t => {\n  const logins = t.unlock.join(', ');\n  const failed = t.failed.join('; ');\n  let note, noteEn = '', kind, close = false, assign = false, ask = false, noteAsk = '', noteAskEn = '';\n  if (t.esc) {\n    kind = 'escalate'; assign = true;\n    note = `Агент: автоматично не обробляю. Причина: ${t.esc}. Передано адміністраторам.`;\n  } else if (t.unlock.length && !t.failed.length) {\n    kind = 'unlock'; close = true;\n    note = `Обліковий запис у Redmine розблоковано: ${logins}.`;\n    noteEn = `Your Redmine account has been unlocked: ${logins}.`;\n  } else {\n    kind = 'escalate'; assign = true;\n    note = `Агент: розблоковано: ${logins || 'ніхто'}. Не вдалося: ${failed}. Потрібна перевірка людиною, задачу передано адміністраторам.`;\n    if (!t.other && (t.active.length || t.missing.length)) {   // зрозуміла причина: питаємо автора публічно, задача все одно йде адміністраторам\n      ask = true;\n      const ukP = [], enP = [];\n      if (t.active.length) {\n        ukP.push(`Обліковий запис ${t.active.join(', ')} у Redmine активний і не заблокований, тому розблоковувати нічого. Щоб допомогти, уточніть, будь ласка, що саме не вдається: надішліть скріншот усього екрана з помилкою (щоб було видно адресу сторінки й текст помилки) та напишіть, з якого пристрою й браузера входите.`);\n        enP.push(`The Redmine account ${t.active.join(', ')} is active and not locked, so there is nothing to unlock. To help, please tell us what exactly fails: send a screenshot of the whole screen with the error (the page address and the error text should be visible) and say which device and browser you use.`);\n      }\n      if (t.missing.length) {\n        ukP.push(`Облікового запису ${t.missing.join(', ')} у Redmine не знайдено. Перевірте, будь ласка, логін (формат ім'я.прізвище) або вкажіть робочу пошту людини. Якщо людина ще не входила в Redmine, їй потрібно увійти під своїм корпоративним обліковим записом.`);\n        enP.push(`No Redmine account ${t.missing.join(', ')} was found. Please check the login (first.last format) or give the person's work email. If the person has never signed in to Redmine, they need to sign in with their corporate account.`);\n      }\n      noteAsk = ukP.join('\\n\\n') + '\\n\\nІнженер IT також подивиться заявку.';\n      noteAskEn = enP.join('\\n\\n') + '\\n\\nAn IT engineer will also look at the ticket.';\n    }\n  }\n  const details = t.esc || failed;\n  if (dry) {\n    note = `DRY RUN (змін не внесено). Агент ${kind === 'unlock' ? 'розблокував би ' + logins + ' і закрив би задачу' : 'передав би задачу адміністраторам'}. ${t.esc ? 'Причина: ' + t.esc : (failed ? 'Не вдалося б: ' + failed : '')}`.trim();\n    close = false; assign = false;\n  }\n  if (ask && !dry) return { json: { ticket_id: t.id, kind, note: polite(noteAsk, noteAskEn, t.id), private: false, close: false, assign,\n                   logins, outcome: kind, details, dry_run: dry, at: new Date().toISOString() } };\n  return { json: { ticket_id: t.id, kind, note: (dry || kind === 'escalate') ? note : polite(note, noteEn, t.id), private: dry || kind === 'escalate', close, assign,\n                   logins, outcome: kind, details, dry_run: dry, at: new Date().toISOString() } };\n});\nreturn out;"
    },
    "type": "n8n-nodes-base.code",
    "typeVersion": 2,
@@ -475,7 +502,7 @@
     3080,
     0
    ],
-   "id": "2721ec1d-6b94-42b2-94c1-e9ecb246e57f",
+   "id": "567d64d0-e22f-5e96-8c42-034129e08641",
    "name": "Code: Build Report"
   },
   {
@@ -485,6 +512,14 @@
     "notes": "={{ $json.note }}",
     "private_notes": "={{ $json.private }}",
     "additionalFields": {
+     "customFields": {
+      "field": [
+       {
+        "id": "92",
+        "value": "={{ $json.close ? 'Восстановление доступа' : '' }}"
+       }
+      ]
+     },
      "status_id": "={{ $json.close ? $('Config').first().json.resolved_status_id : undefined }}",
      "assigned_to_id": "={{ $json.assign ? $('Config').first().json.admins_group_id : undefined }}"
     },
@@ -496,7 +531,7 @@
     3300,
     0
    ],
-   "id": "9a3c0ca7-b783-4cca-9a19-ee4e77b601f6",
+   "id": "a8087782-3bb8-5475-8e17-e321093907aa",
    "name": "[Redmine] Update Ticket",
    "credentials": {
     "redmineApi": {
@@ -601,7 +636,7 @@
     3520,
     0
    ],
-   "id": "039ad571-6aa7-4949-9c76-e9ce458fa080",
+   "id": "f83eb830-c825-5fec-9be1-0c4d458ddb8c",
    "name": "[Data Table] Log Result"
   }
  ],
@@ -684,6 +719,17 @@
    ]
   },
   "[Redmine] Find Locked User": {
+   "main": [
+    [
+     {
+      "node": "[Redmine] Find Active User",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "[Redmine] Find Active User": {
    "main": [
     [
      {

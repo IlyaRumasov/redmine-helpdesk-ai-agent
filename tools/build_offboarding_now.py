@@ -5,13 +5,12 @@
 (спершу перевірка техніки в GLPI, потім лінійний — трекер 41, адмін — трекер 25) лише для цієї заявки, не чекаючи 18:00. Сам оффбординг робить усі свої перевірки
 й пише звіт у заявку; команда записується в аудит, щоб не виконати її двічі.
 
-Запуск: python tools/build_offboarding_now.py [--http-cred ID --http-name N --redmine-cred ID --redmine-name N --table-id ID
+Збірка і викладка: python tools/flows.py (build | diff | push).
                                                --linear-id ID --admin-id ID]
 """
-import argparse, json, uuid
-from pathlib import Path
+import json
+from common import Flow
 
-ROOT = Path(__file__).resolve().parent.parent
 
 SPLIT_JS = r"""
 // Відкриті заявки на звільнення, змінені нещодавно (може бути кілька сторінок, тут одна: за 15 хв їх небагато)
@@ -43,18 +42,8 @@ return out;
 
 
 def build(http_id, http_name, rm_id, rm_name, table_id, linear_id, admin_id, equipment_id):
-    nodes, conn = [], {}
-
-    def node(name, type_, params, x, y, ver=1, **extra):
-        n = {"parameters": params, "type": type_, "typeVersion": ver, "position": [x, y], "id": str(uuid.uuid4()), "name": name}
-        n.update(extra)
-        nodes.append(n)
-
-    def link(a, b, out=0):
-        m = conn.setdefault(a, {"main": []})["main"]
-        while len(m) <= out:
-            m.append([])
-        m[out].append({"node": b, "type": "main", "index": 0})
+    f = Flow()
+    node, link, nodes, conn = f.node, f.link, f.nodes, f.conn
 
     cfgv = lambda k: "={{ $('Config').first().json.%s }}" % k
     table = {"__rl": True, "mode": "id", "value": table_id}
@@ -67,7 +56,7 @@ def build(http_id, http_name, rm_id, rm_name, table_id, linear_id, admin_id, equ
         "Кожні 5 хв: заявки на звільнення, змінені за останні 15 хв. Коментар «Обробити зараз» від учасника «IT Адміни»\n"
         "-> спершу перевірка техніки в GLPI, потім флоу оффбордингу (трекер 41 лінійний, 25 адмін) лише для цієї заявки.\n"
         "Оффбординг сам перевіряє дату, AD, Google і пише звіт. Команда пишеться в аудит і виконується один раз."), "height": 190, "width": 620}, -200, -300)
-    node("Every 5 Min", "n8n-nodes-base.scheduleTrigger", {"rule": {"interval": [{"field": "minutes", "minutesInterval": 5}]}}, 0, 0, ver=1.2)
+    f.every_5_min()
     node("Config", "n8n-nodes-base.set", {"assignments": {"assignments": [
         {"id": "a1", "name": "redmine_url", "value": "<REDMINE_URL>", "type": "string"},
         {"id": "a2", "name": "project_id", "value": "<LEAVER_PROJECT_ID>", "type": "string"},
@@ -79,8 +68,7 @@ def build(http_id, http_name, rm_id, rm_name, table_id, linear_id, admin_id, equ
         {"id": "a7", "name": "admins_group_id", "value": "35", "type": "string"},
         {"id": "a8", "name": "command_words", "value": "обробити зараз,обработать сейчас", "type": "string"},
         {"id": "a9", "name": "window_minutes", "value": 15, "type": "number"}]}, "options": {}}, 220, 0, ver=3.4)
-    node("[Data Table] Get Log", "n8n-nodes-base.dataTable", {"resource": "row", "operation": "get", "dataTableId": table,
-         "returnAll": True, "matchType": "anyCondition", "filters": {}}, 440, 0, ver=1.1, alwaysOutputData=True)
+    f.table_get("[Data Table] Get Log", table, 440)
     node("[Redmine] Get Recently Updated", "n8n-nodes-base.httpRequest", {
         "url": "={{ $('Config').first().json.redmine_url }}/issues.json?project_id={{ $('Config').first().json.project_id }}&status_id=open&limit=100"
                "&updated_on=%3E%3D{{ encodeURIComponent(new Date(Date.now() - $('Config').first().json.window_minutes * 60000).toISOString().slice(0, 19) + 'Z') }}",
@@ -124,16 +112,3 @@ def build(http_id, http_name, rm_id, rm_name, table_id, linear_id, admin_id, equ
     link("Route by Flow", "Run: Linear Offboarding", 0)
     link("Route by Flow", "Run: Admin Offboarding", 1)
     return {"name": "Автоматизатор: Offboarding Now", "nodes": nodes, "connections": conn, "settings": {"executionOrder": "v1"}}
-
-
-if __name__ == "__main__":
-    ap = argparse.ArgumentParser()
-    for k, d in [("http-cred", "<REDMINE_HTTP_CRED>"), ("http-name", "Redmine HTTP"), ("redmine-cred", "<REDMINE_CRED>"),
-                 ("redmine-name", "Redmine <ENV> account"), ("table-id", "<AUDIT_TABLE>"), ("linear-id", "<LINEAR_OFFBOARDING_ID>"),
-                 ("admin-id", "<ADMIN_OFFBOARDING_ID>"), ("equipment-id", "<EQUIPMENT_CHECK_ID>")]:
-        ap.add_argument("--" + k, default=d)
-    ap.add_argument("--out", default=str(ROOT / "workflows" / "support-agent-offboarding-now.json"))
-    a = ap.parse_args()
-    wf = build(a.http_cred, a.http_name, a.redmine_cred, a.redmine_name, a.table_id, a.linear_id, a.admin_id, a.equipment_id)
-    Path(a.out).write_text(json.dumps(wf, ensure_ascii=False, indent=1), encoding="utf-8")
-    print("nodes:", len(wf["nodes"]), "->", a.out)

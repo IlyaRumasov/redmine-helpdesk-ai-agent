@@ -13,7 +13,7 @@
     -200,
     -320
    ],
-   "id": "afeaef50-e874-4718-8424-ab28e238f656",
+   "id": "abb63545-05ed-5454-8b70-b26e6f9b40de",
    "name": "Sticky Note"
   },
   {
@@ -33,7 +33,7 @@
     0,
     0
    ],
-   "id": "c9e1fcd3-4be6-4b06-90be-8a388a5fb115",
+   "id": "4fc5e175-1072-5cd4-af94-6f5fed991033",
    "name": "Every 5 Min"
   },
   {
@@ -117,6 +117,12 @@
        "name": "notify_unlisted",
        "value": false,
        "type": "boolean"
+      },
+      {
+       "id": "a14",
+       "name": "stale_login_days",
+       "value": 30,
+       "type": "number"
       }
      ]
     },
@@ -128,7 +134,7 @@
     220,
     0
    ],
-   "id": "6236ae90-486b-49db-b29d-63d97409a467",
+   "id": "15533c44-51a9-510f-8df0-2c4c7039aff5",
    "name": "Config"
   },
   {
@@ -150,7 +156,7 @@
     440,
     0
    ],
-   "id": "c4c76c16-d569-4ef5-b7ee-6e60779a39f5",
+   "id": "d47dea3d-a4f6-52e8-bcc0-cc7edd5fa1a7",
    "name": "[Data Table] Get Processed",
    "alwaysOutputData": true
   },
@@ -171,7 +177,7 @@
     660,
     0
    ],
-   "id": "0136e8bf-e526-4e50-b632-0c0eccc1dfb3",
+   "id": "fa7abf18-9ba6-5149-91ba-929228a98169",
    "name": "[Redmine] Get New Tickets",
    "credentials": {
     "redmineApi": {
@@ -182,7 +188,7 @@
   },
   {
    "parameters": {
-    "jsCode": "const saluteOf = t => {  // як звертається автор заявки, якою мовою пише і як його звати\n  const desc = String(t.description || '');\n  const strip = x => String(x || '').replace(/https?:\\/\\/\\S+|\\S+@\\S+|\\b[\\w-]+(?:[._][\\w-]+)+\\b/g, ' ');\n  const txt = strip(desc).length >= 15 ? strip(desc) : strip(String(t.subject || '') + ' ' + desc);\n  const cyr = (txt.match(/[\\u0400-\\u04FF]/g) || []).length, lat = (txt.match(/[A-Za-z]/g) || []).length;\n  const lang = lat >= 8 && cyr * 10 < lat ? 'en' : 'uk';  // англійська, якщо кирилиці майже немає\n  const s = (desc || String(t.subject || '')).toLowerCase().replace(/^[^\\p{L}\\p{N}]+/u, '').slice(0, 80);\n  let hi;\n  if (lang === 'en') hi = /^good\\s+morning/.test(s) ? 'Good morning' : /^good\\s+afternoon/.test(s) ? 'Good afternoon' : /^good\\s+evening/.test(s) ? 'Good evening' : /^hi\\b/.test(s) ? 'Hi' : 'Hello';\n  else if (/^(доброго\\s+ранку|добрий\\s+ранок|доброе\\s+утро)/.test(s)) hi = 'Доброго ранку';\n  else if (/^(добрий\\s+день|доброго\\s+дня|добрый\\s+день)/.test(s)) hi = 'Добрий день';\n  else if (/^(добрий\\s+вечір|доброго\\s+вечора|добрый\\s+вечер)/.test(s)) hi = 'Добрий вечір';\n  else if (/^(вітаю|здрастуйте|здравствуйте)/.test(s)) hi = 'Вітаю';\n  else hi = 'Привіт';\n  const nm = String((t.author && t.author.name) || '').trim().split(/\\s+/);\n  const name = nm.length === 2 && /^[\\p{L}'’-]+$/u.test(nm[1]) ? nm[1] : '';  // у Redmine ім'я у форматі «Прізвище Ім'я»; інші формати без імені\n  return { lang, hi, name };\n};\nconst cfg = $('Config').first().json;\nconst dry = cfg.dry_run === true || cfg.dry_run === 'true';\nconst allowed = String(cfg.allowed_author_ids).split(',').map(s => s.trim()).filter(Boolean);\nconst everyone = allowed.includes('*');  // '*' у Config = заявки від усіх авторів (тест)\nconst seen = new Set($('[Data Table] Get Processed').all()\n  .filter(i => i.json.kind !== 'dispatch' && (dry || i.json.dry_run === false)).map(i => String(i.json.ticket_id)));\nconst work = '@' + String(cfg.work_mail_domain).toLowerCase();\nconst out = [];\nfor (const t of ($input.first().json.issues || [])) {\n  // група «IT Адміни» (admins_group_id) = виконавець за замовчуванням, заявка ще нерозподілена\n  if ((t.assigned_to && String(t.assigned_to.id) !== String(cfg.admins_group_id)) || seen.has(String(t.id))) continue;\n  const text = `${t.subject}\\n${t.description || ''}`.toLowerCase();\n  // не просто «guest»: це слово трапляється в логінах (test.guest.N)\n  const isGuest = /(гостьов|guest acc|guest\\.google)/.test(text) || (/(google|гугл|gmail)/.test(text) && /(2fa|2-step|двоетап|двохетап|двофактор|двухфакт|sign-in settings|backup code|резервн\\S* код)/.test(text));\n  const isAccess = /(2fa|2-step|двоетап|двохетап|двоетап|двофактор|двухфакт|подвійн|backup|резервн|код|sign-in settings|верифікац|не може увійти|втрат\\S* доступ|відновлен\\S* доступ)/.test(text);\n  if (!(isGuest && isAccess) && !(t.ai && t.ai.type === 'guest_codes')) continue;\n  const base = { ticket_id: t.id, salute: saluteOf(t), login: null, reason: '' };\n  const esc = reason => out.push({ ...base, kind: 'escalate', reason });\n  // автора немає в списку тих, кому дозволено подавати такі заявки: окремий результат not_authorized (не ескалація), без пошуку в AD і Google\n  if (!(everyone || allowed.includes(String(t.author && t.author.id)))) { out.push({ ...base, kind: 'unlisted', reason: `автора заявки (id ${t.author && t.author.id}) немає у списку тих, кому дозволено подавати заявки на скидання 2FA гостьового акаунта Google` }); continue; }\n  // що просять: пароль, коди чи обидва (у заявках часто «скинути пароль та надіслати резервний код»)\n  const wantPassword = /(забу\\S* парол|forgot\\S* password|не пам'ята\\S* парол|скин\\S* парол|зміна парол|змінити парол|новий парол|reset\\S* password|парол)/.test(text);\n  const wantCodes = /(резервн|backup|код|code|двоетап|двохетап|двофактор|двухфакт|2fa|2-step|sign-in settings)/.test(text);\n  // логін AD: з гостьової адреси, з робочої пошти або з тексту «логін АД: x»\n  const logins = new Set();\n  for (const m of text.matchAll(/([a-z0-9][a-z0-9._-]*)_example\\.com@[\\w.-]+\\.guest\\.google/g)) logins.add(m[1]);\n  for (const m of text.matchAll(/([a-z0-9][a-z0-9._-]*)@([\\w.-]+)/g)) if ('@' + m[2] === work) logins.add(m[1]);\n  for (const m of text.matchAll(/лог[іi]н\\s*(?:ад|ad)?\\s*[:\\-–]\\s*([a-z0-9][a-z0-9._-]*[a-z0-9])/g)) logins.add(m[1]);\n  let L = [...logins].filter(x => /[._]/.test(x));\n  if (!L.length && t.ai) L = [...new Set((t.ai.logins || []).map(x => String(x).toLowerCase()).filter(x => /^[a-z0-9][a-z0-9._-]*[a-z0-9]$/.test(x) && /[._]/.test(x)))];\n  if (L.length !== 1) { esc(L.length ? `у заявці кілька облікових записів (${L.join(', ')})` : 'не знайшов у заявці логіну AD або робочої/гостьової адреси'); continue; }\n  base.login = L[0];\n  base.guest = `${L[0]}_example.com@${cfg.guest_domain}.guest.google`;\n  base.work_mail = L[0] + work;\n  out.push({ ...base, kind: 'access', want_password: wantPassword, want_codes: wantCodes || !wantPassword });\n}\n// Слоти для пошуку в AD (нода LDAP не приймає фільтр цілком із виразу): усі логіни, до 16, зайві = __none__\nconst SL = [...new Set(out.map(x => x.login).filter(Boolean))].map(x => String(x).replace(/[*()\\\\\\u0000]/g, '')).filter(Boolean).slice(0, 16);\nwhile (SL.length < 16) SL.push('__none__');\nif (out.length) out[0].slots = SL;\nreturn out.map(json => ({ json }));"
+    "jsCode": "const saluteOf = t => {  // як звертається автор заявки, якою мовою пише і як його звати\n  const desc = String(t.description || '');\n  const strip = x => String(x || '').replace(/https?:\\/\\/\\S+|\\S+@\\S+|\\b[\\w-]+(?:[._][\\w-]+)+\\b/g, ' ');\n  const txt = strip(desc).length >= 15 ? strip(desc) : strip(String(t.subject || '') + ' ' + desc);\n  const cyr = (txt.match(/[\\u0400-\\u04FF]/g) || []).length, lat = (txt.match(/[A-Za-z]/g) || []).length;\n  const lang = lat >= 8 && cyr * 10 < lat ? 'en' : 'uk';  // англійська, якщо кирилиці майже немає\n  const s = (desc || String(t.subject || '')).toLowerCase().replace(/^[^\\p{L}\\p{N}]+/u, '').slice(0, 80);\n  let hi;\n  if (lang === 'en') hi = /^good\\s+morning/.test(s) ? 'Good morning' : /^good\\s+afternoon/.test(s) ? 'Good afternoon' : /^good\\s+evening/.test(s) ? 'Good evening' : /^hi\\b/.test(s) ? 'Hi' : 'Hello';\n  else if (/^(доброго\\s+ранку|добрий\\s+ранок|доброе\\s+утро)/.test(s)) hi = 'Доброго ранку';\n  else if (/^(добрий\\s+день|доброго\\s+дня|добрый\\s+день)/.test(s)) hi = 'Добрий день';\n  else if (/^(добрий\\s+вечір|доброго\\s+вечора|добрый\\s+вечер)/.test(s)) hi = 'Добрий вечір';\n  else if (/^(вітаю|здрастуйте|здравствуйте)/.test(s)) hi = 'Вітаю';\n  else hi = 'Привіт';\n  const nm = String((t.author && t.author.name) || '').trim().split(/\\s+/);\n  const name = nm.length === 2 && /^[\\p{L}'’-]+$/u.test(nm[1]) ? nm[1] : '';  // у Redmine ім'я у форматі «Прізвище Ім'я»; інші формати без імені\n  return { lang, hi, name };\n};\nconst cfg = $('Config').first().json;\nconst dry = cfg.dry_run === true || cfg.dry_run === 'true';\nconst allowed = String(cfg.allowed_author_ids).split(',').map(s => s.trim()).filter(Boolean);\nconst everyone = allowed.includes('*');  // '*' у Config = заявки від усіх авторів (тест)\nconst seen = new Set($('[Data Table] Get Processed').all()\n  .filter(i => i.json.kind !== 'dispatch' && (dry || i.json.dry_run === false)).map(i => String(i.json.ticket_id)));\nconst work = '@' + String(cfg.work_mail_domain).toLowerCase();\nconst out = [];\nfor (const t of ($input.first().json.issues || [])) {\n  // група «IT Адміни» (admins_group_id) = виконавець за замовчуванням, заявка ще нерозподілена\n  if ((t.assigned_to && String(t.assigned_to.id) !== String(cfg.admins_group_id)) || seen.has(String(t.id))) continue;\n  const text = `${t.subject}\\n${t.description || ''}`.toLowerCase();\n  // не просто «guest»: це слово трапляється в логінах (test.guest.N)\n  const isGuest = /(гостьов|guest acc|guest\\.google)/.test(text) || (/(google|гугл|gmail)/.test(text) && /(2fa|2-step|двоетап|двохетап|двофактор|двухфакт|sign-in settings|backup code|резервн\\S* код)/.test(text));\n  const isAccess = /(2fa|2-step|двоетап|двохетап|двоетап|двофактор|двухфакт|подвійн|backup|резервн|код|sign-in settings|верифікац|не може увійти|втрат\\S* доступ|відновлен\\S* доступ)/.test(text);\n  if (!(isGuest && isAccess) && !(t.ai && t.ai.type === 'guest_codes')) continue;\n  const base = { ticket_id: t.id, salute: saluteOf(t), login: null, reason: '' };\n  const esc = reason => out.push({ ...base, kind: 'escalate', reason });\n  // автора немає в списку тих, кому дозволено подавати такі заявки: окремий результат not_authorized (не ескалація), без пошуку в AD і Google\n  if (!(everyone || allowed.includes(String(t.author && t.author.id)))) { out.push({ ...base, kind: 'unlisted', reason: `автора заявки (id ${t.author && t.author.id}) немає у списку тих, кому дозволено подавати заявки на скидання 2FA гостьового акаунта Google` }); continue; }\n  // що просять: пароль, коди чи обидва (у заявках часто «скинути пароль та надіслати резервний код»)\n  const wantPassword = /(забу\\S* парол|forgot\\S* password|не пам'ята\\S* парол|скин\\S* парол|зміна парол|змінити парол|новий парол|reset\\S*\\s+(?:the\\s+|your\\s+|his\\s+|her\\s+|my\\s+|a\\s+)?password|парол|password)/.test(text);\n  const wantCodes = /(резервн|backup|код|code|двоетап|двохетап|двофактор|двухфакт|2fa|2-step|sign-in settings)/.test(text);\n  // логін AD: з гостьової адреси, з робочої пошти або з тексту «логін АД: x»\n  const logins = new Set();\n  for (const m of text.matchAll(/([a-z0-9][a-z0-9._-]*)_example\\.com@[\\w.-]+\\.guest\\.google/g)) logins.add(m[1]);\n  for (const m of text.matchAll(/([a-z0-9][a-z0-9._-]*)@([\\w.-]+)/g)) if ('@' + m[2] === work) logins.add(m[1]);\n  for (const m of text.matchAll(/(?:лог[іi]н|login)\\s*(?:ад|ad)?\\s*[:\\-–]\\s*([a-z0-9][a-z0-9._-]*[a-z0-9])/g)) logins.add(m[1]);  // «логін АД: x», «Work login: x»\n  let L = [...logins].filter(x => /[._]/.test(x));\n  if (!L.length && t.ai) L = [...new Set((t.ai.logins || []).map(x => String(x).toLowerCase()).filter(x => /^[a-z0-9][a-z0-9._-]*[a-z0-9]$/.test(x) && /[._]/.test(x)))];\n  if (L.length !== 1) { esc(L.length ? `у заявці кілька облікових записів (${L.join(', ')})` : 'не знайшов у заявці логіну AD або робочої/гостьової адреси'); continue; }\n  base.login = L[0];\n  base.guest = `${L[0]}_example.com@${cfg.guest_domain}.guest.google`;\n  base.work_mail = L[0] + work;\n  out.push({ ...base, kind: 'access', want_password: wantPassword, want_codes: wantCodes || !wantPassword });\n}\n// Слоти для пошуку в AD (нода LDAP не приймає фільтр цілком із виразу): усі логіни, до 16, зайві = __none__\nconst SL = [...new Set(out.map(x => x.login).filter(Boolean))].map(x => String(x).replace(/[*()\\\\\\u0000]/g, '')).filter(Boolean).slice(0, 16);\nwhile (SL.length < 16) SL.push('__none__');\nif (out.length) out[0].slots = SL;\nreturn out.map(json => ({ json }));"
    },
    "type": "n8n-nodes-base.code",
    "typeVersion": 2,
@@ -190,7 +196,7 @@
     880,
     0
    ],
-   "id": "2ca9bfa2-3b75-45e6-982b-a446e411c58e",
+   "id": "4834440f-e45d-5122-b78d-034125196f69",
    "name": "Code: Parse Tickets"
   },
   {
@@ -213,7 +219,7 @@
     1320,
     0
    ],
-   "id": "862c4075-91a1-40f0-94b4-5deaddf61c85",
+   "id": "48514fff-f74c-5d5c-9e0a-b66c6034fb31",
    "name": "[AD] Search Users",
    "credentials": {
     "ldap": {
@@ -245,7 +251,7 @@
     1100,
     0
    ],
-   "id": "13e70416-85f1-4b28-a2e4-5fec4e9630bb",
+   "id": "eee1e04d-bd2a-52bd-9c52-d3756b3c9380",
    "name": "[Google] Get Guest",
    "credentials": {
     "googleApi": {
@@ -257,7 +263,7 @@
   },
   {
    "parameters": {
-    "jsCode": "const cfg = $('Config').first().json;\nconst dry = cfg.dry_run === true || cfg.dry_run === 'true';\nconst scope = ',' + String(cfg.scope_dn).toLowerCase();\nconst one = v => Array.isArray(v) ? v[0] : v;\nconst ad = $input.all().map(i => i.json).filter(j => j.sAMAccountName);\nconst tickets = $('Code: Parse Tickets').all();\nconst google = $('[Google] Get Guest').all();\nreturn tickets.map(({ json: t }, i) => {\n  const r = { ...t, dry_run: dry, action: 'escalate' };\n  const esc = reason => ({ json: { ...r, reason } });\n  if (t.kind === 'escalate') return { json: r };\n  if (t.kind === 'unlisted') return { json: { ...r, action: 'unlisted' } };\n  const hits = ad.filter(u => String(one(u.sAMAccountName)).toLowerCase() === t.login);\n  if (hits.length !== 1) return esc(`логін ${t.login} не знайдено в AD`);\n  const u = hits[0];\n  if (!String(u.dn).toLowerCase().endsWith(scope)) return esc('обліковий запис AD поза дозволеним OU (можливо, звільнений)');\n  if ((parseInt(one(u.userAccountControl), 10) || 0) & 2) return esc('обліковий запис AD вимкнено');\n  const g = google[i] && google[i].json || {};\n  const b = g.body || {};\n  if (g.statusCode !== 200 || !b.primaryEmail) return esc(`гостьовий акаунт ${t.guest} не знайдено в Google (код ${g.statusCode})`);\n  if (!b.isGuestUser) return esc('це не гостьовий акаунт Google');\n  if (b.isAdmin || b.isDelegatedAdmin) return esc('акаунт Google має права адміністратора');\n  if (b.suspended) return esc('гостьовий акаунт Google призупинено');\n  const owner = String((b.guestAccountInfo || {}).primaryGuestEmail || '').toLowerCase();\n  if (owner !== t.work_mail) return esc(`гостьовий акаунт прив'язано до іншої адреси (${owner || 'невідомо'})`);\n  // стан 2FA: льготний період Google = 7 днів від першого входу; після дати примусового впровадження блокуються всі без 2FA\n  const enrolled = !!b.isEnrolledIn2Sv;\n  const last = String(b.lastLoginTime || '');\n  const never = !last || last.startsWith('1970');\n  const days = never ? null : (Date.now() - Date.parse(last)) / 86400000;\n  const pastEnforce = Date.now() >= Date.parse(String(cfg.enforce_date));\n  const blocked = !enrolled && !never && (pastEnforce || days >= 7);\n  Object.assign(r, { enrolled_2sv: enrolled, never_logged_in: never, blocked });\n  if (enrolled && !t.want_password) return esc('у гостя вже налаштована 2FA, резервні коди не потрібні (ймовірно, потрібен новий пароль)');\n  if (never && !t.want_password) return esc('гість ще ні разу не входив: резервні коди не потрібні, спершу має зареєструватись за запрошенням');\n  if (t.want_password) {\n    // пароль — це повний вхід в акаунт: лише через підтвердження; якщо акаунт заблоковано 2FA, додаємо коди\n    r.action = 'request_approval';\n    r.set_password = true;\n    r.send_codes = !enrolled && !never && (blocked || t.want_codes);  // хто ще ні разу не входив, кодів не отримує: лише пароль\n    return { json: r };\n  }\n  r.action = 'codes';\n  return { json: r };\n});"
+    "jsCode": "const cfg = $('Config').first().json;\nconst dry = cfg.dry_run === true || cfg.dry_run === 'true';\nconst scope = ',' + String(cfg.scope_dn).toLowerCase();\nconst one = v => Array.isArray(v) ? v[0] : v;\nconst ad = $input.all().map(i => i.json).filter(j => j.sAMAccountName);\nconst tickets = $('Code: Parse Tickets').all();\nconst google = $('[Google] Get Guest').all();\nreturn tickets.map(({ json: t }, i) => {\n  const r = { ...t, dry_run: dry, action: 'escalate' };\n  const esc = reason => ({ json: { ...r, reason } });\n  if (t.kind === 'escalate') return { json: r };\n  if (t.kind === 'unlisted') return { json: { ...r, action: 'unlisted' } };\n  const hits = ad.filter(u => String(one(u.sAMAccountName)).toLowerCase() === t.login);\n  if (hits.length !== 1) return esc(`логін ${t.login} не знайдено в AD`);\n  const u = hits[0];\n  if (!String(u.dn).toLowerCase().endsWith(scope)) return esc('обліковий запис AD поза дозволеним OU (можливо, звільнений)');\n  if ((parseInt(one(u.userAccountControl), 10) || 0) & 2) return esc('обліковий запис AD вимкнено');\n  const g = google[i] && google[i].json || {};\n  const b = g.body || {};\n  if (g.statusCode !== 200 || !b.primaryEmail) return esc(`гостьовий акаунт ${t.guest} не знайдено в Google (код ${g.statusCode})`);\n  if (!b.isGuestUser) return esc('це не гостьовий акаунт Google');\n  if (b.isAdmin || b.isDelegatedAdmin) return esc('акаунт Google має права адміністратора');\n  if (b.suspended) return esc('гостьовий акаунт Google призупинено');\n  const owner = String((b.guestAccountInfo || {}).primaryGuestEmail || '').toLowerCase();\n  if (owner !== t.work_mail) return esc(`гостьовий акаунт прив'язано до іншої адреси (${owner || 'невідомо'})`);\n  // стан 2FA: льготний період Google = 7 днів від першого входу; після дати примусового впровадження блокуються всі без 2FA\n  const enrolled = !!b.isEnrolledIn2Sv;\n  const last = String(b.lastLoginTime || '');\n  const never = !last || last.startsWith('1970');\n  const days = never ? null : (Date.now() - Date.parse(last)) / 86400000;\n  const pastEnforce = Date.now() >= Date.parse(String(cfg.enforce_date));\n  const blocked = !enrolled && !never && (pastEnforce || days >= 7);\n  // заблокований акаунт, у який давно не входили: пароль, імовірно, забутий, самих кодів мало (див. плейбук 21), тож навіть без слова «пароль» у заявці готуємо пароль + коди на підтвердження\n  const stale = blocked && days >= Number(cfg.stale_login_days || 30);\n  Object.assign(r, { enrolled_2sv: enrolled, never_logged_in: never, blocked, stale: stale && !t.want_password, idle_days: never ? null : Math.floor(days) });\n  if (enrolled && !t.want_password) return esc('у гостя вже налаштована 2FA, резервні коди не потрібні (ймовірно, потрібен новий пароль)');\n  if (never && !t.want_password) return esc('гість ще ні разу не входив: резервні коди не потрібні, спершу має зареєструватись за запрошенням');\n  if (t.want_password || stale) {\n    // пароль — це повний вхід в акаунт: лише через підтвердження; якщо акаунт заблоковано 2FA, додаємо коди\n    r.action = 'request_approval';\n    r.set_password = true;\n    r.send_codes = !enrolled && !never && (blocked || t.want_codes);  // хто ще ні разу не входив, кодів не отримує: лише пароль\n    return { json: r };\n  }\n  r.action = 'codes';\n  return { json: r };\n});"
    },
    "type": "n8n-nodes-base.code",
    "typeVersion": 2,
@@ -265,7 +271,7 @@
     1540,
     0
    ],
-   "id": "b78f0f41-f9ee-4d85-8461-36e9f1b5f24e",
+   "id": "0f18df57-4156-50c8-8186-077b1b8e3797",
    "name": "Code: Decide Guest Action"
   },
   {
@@ -299,13 +305,13 @@
     1760,
     0
    ],
-   "id": "1511a10d-aa96-4a9b-af3a-dea46f2aeac5",
+   "id": "a0915ec4-99e0-573b-9a34-ef3a50a9cf3a",
    "name": "Issue Codes Now?"
   },
   {
    "parameters": {
     "method": "POST",
-    "url": "=https://admin.googleapis.com/admin/directory/v1/users/{{ encodeURIComponent($json.guest) }}/verificationCodes/generate",
+    "url": "=https://admin.googleapis.com/admin/directory/v1/users/{{ encodeURIComponent($('Code: Decide Guest Action').item.json.guest) }}/verificationCodes/generate",
     "authentication": "predefinedCredentialType",
     "nodeCredentialType": "googleApi",
     "options": {}
@@ -316,7 +322,7 @@
     1980,
     -200
    ],
-   "id": "679d6f03-4ee8-449b-8bb1-a6734b70be51",
+   "id": "394cbbc3-e74e-5f03-9ca0-b6bb7af17761",
    "name": "[Google] Generate Codes",
    "credentials": {
     "googleApi": {
@@ -337,7 +343,7 @@
     2090,
     -200
    ],
-   "id": "39f8aff5-4b39-4cd9-aeaa-84541c7c76bd",
+   "id": "c9628c93-544e-5d13-a36c-dba1662f63b5",
    "name": "Wait: Codes Ready"
   },
   {
@@ -361,7 +367,7 @@
     2200,
     -200
    ],
-   "id": "1aa596d3-d2b8-4bb9-b47e-e593efabb787",
+   "id": "4f3a4603-b816-53fa-91da-7a727528a255",
    "name": "[Google] List Codes",
    "credentials": {
     "googleApi": {
@@ -374,7 +380,7 @@
   {
    "parameters": {
     "mode": "runOnceForEachItem",
-    "jsCode": "// Збирає лист з N кодами. Коди лишаються лише в цьому вузлі й у листі.\nconst cfg = $('Config').first().json;\nconst d = $('Code: Decide Guest Action').item.json;\nconst items = (($json.body || {}).items || []).map(x => x.verificationCode).filter(Boolean);\nconst n = Number(cfg.codes_in_mail);\nif (items.length < n) return { json: { ok: false, error: `Google повернув ${items.length} кодів` } };\nconst codes = items.slice(0, n);\nconst text = [\n  'Hello! / Вітаємо!',\n  '',\n  'Here are backup codes to sign in to your Google guest account (Google Chat).',\n  'Нижче резервні коди для входу в гостьовий акаунт Google (Google Chat).',\n  '',\n  `Account / Акаунт: ${d.guest}`,\n  'Sign in with this full address and your password. When Google asks for 2-Step Verification, choose \"Try another way\" -> \"Enter a backup code\".',\n  'Увійдіть під цією повною адресою та своїм паролем. Коли Google попросить другий крок, оберіть «Інший спосіб» -> «Резервний код».',\n  '',\n  ...codes.map((c, k) => `${k + 1}. ${c}`),\n  '',\n  'Each code works once. Right after signing in, set up 2-Step Verification, otherwise you will be locked out again.',\n  'Кожен код діє один раз. Одразу після входу налаштуйте двоетапну перевірку, інакше доступ знову заблокується.',\n  '',\n  'IT support / IT підтримка',\n].join('\\n');\nreturn { json: { ok: true, to: d.work_mail, subject: 'Google guest account: backup codes / резервні коди', text } };"
+    "jsCode": "// Збирає лист з N кодами. Коди лишаються лише в цьому вузлі й у листі.\nconst cfg = $('Config').first().json;\nconst d = $('Code: Decide Guest Action').item.json;\nconst items = (($json.body || {}).items || []).map(x => x.verificationCode).filter(Boolean);\nconst n = Number(cfg.codes_in_mail);\nif (items.length < n) return { json: { ok: false, error: `Google повернув ${items.length} кодів` } };\nconst codes = items.slice(0, n);\nconst text = [\n  'Hello! / Вітаємо!',\n  '',\n  'Here are backup codes to sign in to your Google guest account (Google Chat).',\n  'Нижче резервні коди для входу в гостьовий акаунт Google (Google Chat).',\n  '',\n  `Account / Акаунт: ${d.guest}`,\n  'Sign in with this full address and your password. When Google asks for 2-Step Verification, choose \"Try another way\" -> \"Enter a backup code\".',\n  'Увійдіть під цією повною адресою та своїм паролем. Коли Google попросить другий крок, оберіть «Інший спосіб» -> «Резервний код».',\n  '',\n  ...codes.map((c, k) => `${k + 1}. ${c}`),\n  '',\n  'Each code works once. Right after signing in, set up 2-Step Verification, otherwise you will be locked out again.',\n  'Кожен код діє один раз. Одразу після входу налаштуйте двоетапну перевірку, інакше доступ знову заблокується.',\n  '',\n  'If you do not remember the password of this guest account, create a new request: \"Please reset the password and send a backup code\" and include your work login.',\n  'Якщо ви не памʼятаєте пароль цього гостьового акаунта, створіть нову заявку: «Прошу скинути пароль та надіслати резервний код» і вкажіть робочий логін.',\n  '',\n  'IT support / IT підтримка',\n].join('\\n');\nreturn { json: { ok: true, to: d.work_mail, subject: 'Google guest account: backup codes / резервні коди', text } };"
    },
    "type": "n8n-nodes-base.code",
    "typeVersion": 2,
@@ -382,7 +388,7 @@
     2420,
     -200
    ],
-   "id": "822a056d-3edd-4575-9b8a-9c9eba7f5e4f",
+   "id": "de10cf93-d516-5c1f-961e-6b08fb05d9a0",
    "name": "Code: Build Mail"
   },
   {
@@ -416,7 +422,7 @@
     2640,
     -200
    ],
-   "id": "804fb84c-a1d9-473c-b591-5399f896a5ac",
+   "id": "b37a417e-c7d7-5c73-bdcc-374dfc8e722b",
    "name": "Mail Ready?"
   },
   {
@@ -436,7 +442,7 @@
     2860,
     -300
    ],
-   "id": "60b37164-8942-4f8f-958d-11de9020422e",
+   "id": "9cd94fcb-c218-5280-9d27-a08b86973fb0",
    "name": "[Mail] Send Codes",
    "credentials": {
     "smtp": {
@@ -446,8 +452,178 @@
    },
    "onError": "continueErrorOutput",
    "retryOnFail": true,
-   "maxTries": 3,
-   "waitBetweenTries": 15000
+   "maxTries": 5,
+   "waitBetweenTries": 5000
+  },
+  {
+   "parameters": {
+    "mode": "runOnceForEachItem",
+    "jsCode": "const n = $runIndex + 1;\nreturn { json: { ...$json, retry_no: n, retry_left: n < 3 } };"
+   },
+   "type": "n8n-nodes-base.code",
+   "typeVersion": 2,
+   "position": [
+    2860,
+    -120
+   ],
+   "id": "40e71633-0665-59df-9474-78e4ee465dc2",
+   "name": "Code: Retry Codes"
+  },
+  {
+   "parameters": {
+    "conditions": {
+     "options": {
+      "caseSensitive": true,
+      "leftValue": "",
+      "typeValidation": "strict",
+      "version": 2
+     },
+     "conditions": [
+      {
+       "id": "c",
+       "leftValue": "={{ $json.retry_left === true }}",
+       "rightValue": "",
+       "operator": {
+        "type": "boolean",
+        "operation": "true",
+        "singleValue": true
+       }
+      }
+     ],
+     "combinator": "and"
+    },
+    "options": {}
+   },
+   "type": "n8n-nodes-base.if",
+   "typeVersion": 2.2,
+   "position": [
+    3080,
+    -120
+   ],
+   "id": "4a50075c-74fe-51ef-a53f-297fe601bac2",
+   "name": "More Retries Codes?"
+  },
+  {
+   "parameters": {
+    "amount": 60,
+    "unit": "seconds"
+   },
+   "type": "n8n-nodes-base.wait",
+   "typeVersion": 1.1,
+   "position": [
+    3300,
+    -120
+   ],
+   "id": "f374408d-25c0-58f5-b8c2-f25655895456",
+   "name": "Wait: Retry Codes"
+  },
+  {
+   "parameters": {
+    "resource": "row",
+    "operation": "insert",
+    "dataTableId": {
+     "__rl": true,
+     "mode": "id",
+     "value": "<AUDIT_TABLE>"
+    },
+    "columns": {
+     "mappingMode": "defineBelow",
+     "matchingColumns": [],
+     "value": {
+      "ticket_id": "={{ $json.ticket_id }}",
+      "kind": "codes",
+      "logins": "={{ $json.login }}",
+      "outcome": "issuing",
+      "dry_run": false,
+      "details": "видача резервних кодів",
+      "at": "={{ new Date().toISOString() }}",
+      "payload": ""
+     },
+     "schema": [
+      {
+       "id": "ticket_id",
+       "displayName": "ticket_id",
+       "required": false,
+       "defaultMatch": false,
+       "display": true,
+       "type": "number",
+       "canBeUsedToMatch": true
+      },
+      {
+       "id": "kind",
+       "displayName": "kind",
+       "required": false,
+       "defaultMatch": false,
+       "display": true,
+       "type": "string",
+       "canBeUsedToMatch": true
+      },
+      {
+       "id": "logins",
+       "displayName": "logins",
+       "required": false,
+       "defaultMatch": false,
+       "display": true,
+       "type": "string",
+       "canBeUsedToMatch": true
+      },
+      {
+       "id": "outcome",
+       "displayName": "outcome",
+       "required": false,
+       "defaultMatch": false,
+       "display": true,
+       "type": "string",
+       "canBeUsedToMatch": true
+      },
+      {
+       "id": "dry_run",
+       "displayName": "dry_run",
+       "required": false,
+       "defaultMatch": false,
+       "display": true,
+       "type": "boolean",
+       "canBeUsedToMatch": true
+      },
+      {
+       "id": "details",
+       "displayName": "details",
+       "required": false,
+       "defaultMatch": false,
+       "display": true,
+       "type": "string",
+       "canBeUsedToMatch": true
+      },
+      {
+       "id": "at",
+       "displayName": "at",
+       "required": false,
+       "defaultMatch": false,
+       "display": true,
+       "type": "string",
+       "canBeUsedToMatch": true
+      },
+      {
+       "id": "payload",
+       "displayName": "payload",
+       "required": false,
+       "defaultMatch": false,
+       "display": true,
+       "type": "string",
+       "canBeUsedToMatch": true
+      }
+     ]
+    },
+    "options": {}
+   },
+   "type": "n8n-nodes-base.dataTable",
+   "typeVersion": 1.1,
+   "position": [
+    1870,
+    -200
+   ],
+   "id": "626bc4a2-8a3d-5a8e-a953-4ea5015dfe69",
+   "name": "[Data Table] Log Issuing"
   },
   {
    "parameters": {
@@ -461,7 +637,7 @@
     3080,
     -340
    ],
-   "id": "52ca398a-6a6e-442d-925c-2014600d05e5",
+   "id": "3ef137c5-5c3f-5423-aca8-45d80383355f",
    "name": "Mark Done"
   },
   {
@@ -476,7 +652,7 @@
     3080,
     -160
    ],
-   "id": "835e709d-ad63-407c-8488-c4b66efdbe78",
+   "id": "453254b2-ceb4-5acb-8cee-1e721123d1e6",
    "name": "Mark Failed"
   },
   {
@@ -489,12 +665,12 @@
     3300,
     0
    ],
-   "id": "655a51fe-60eb-487b-afa4-399c6aee659f",
+   "id": "6b36c753-1808-5a0f-8461-b1e9b81d4a90",
    "name": "Merge Results"
   },
   {
    "parameters": {
-    "jsCode": "const saluteOf = t => {  // як звертається автор заявки, якою мовою пише і як його звати\n  const desc = String(t.description || '');\n  const strip = x => String(x || '').replace(/https?:\\/\\/\\S+|\\S+@\\S+|\\b[\\w-]+(?:[._][\\w-]+)+\\b/g, ' ');\n  const txt = strip(desc).length >= 15 ? strip(desc) : strip(String(t.subject || '') + ' ' + desc);\n  const cyr = (txt.match(/[\\u0400-\\u04FF]/g) || []).length, lat = (txt.match(/[A-Za-z]/g) || []).length;\n  const lang = lat >= 8 && cyr * 10 < lat ? 'en' : 'uk';  // англійська, якщо кирилиці майже немає\n  const s = (desc || String(t.subject || '')).toLowerCase().replace(/^[^\\p{L}\\p{N}]+/u, '').slice(0, 80);\n  let hi;\n  if (lang === 'en') hi = /^good\\s+morning/.test(s) ? 'Good morning' : /^good\\s+afternoon/.test(s) ? 'Good afternoon' : /^good\\s+evening/.test(s) ? 'Good evening' : /^hi\\b/.test(s) ? 'Hi' : 'Hello';\n  else if (/^(доброго\\s+ранку|добрий\\s+ранок|доброе\\s+утро)/.test(s)) hi = 'Доброго ранку';\n  else if (/^(добрий\\s+день|доброго\\s+дня|добрый\\s+день)/.test(s)) hi = 'Добрий день';\n  else if (/^(добрий\\s+вечір|доброго\\s+вечора|добрый\\s+вечер)/.test(s)) hi = 'Добрий вечір';\n  else if (/^(вітаю|здрастуйте|здравствуйте)/.test(s)) hi = 'Вітаю';\n  else hi = 'Привіт';\n  const nm = String((t.author && t.author.name) || '').trim().split(/\\s+/);\n  const name = nm.length === 2 && /^[\\p{L}'’-]+$/u.test(nm[1]) ? nm[1] : '';  // у Redmine ім'я у форматі «Прізвище Ім'я»; інші формати без імені\n  return { lang, hi, name };\n};\nconst _kh = Number(new Intl.DateTimeFormat('en-GB', { timeZone: 'Europe/Kyiv', hour: 'numeric', hourCycle: 'h23' }).format(new Date()));\n// звертання, мова й ім'я автора: з Code: Parse Tickets (флоу-інструменти) або з тексту заявки (флоу Apply)\nconst _salOf = id => {\n  try { const p = $('Code: Parse Tickets').all().find(x => String(x.json.ticket_id) === String(id)); if (p && p.json.salute) return p.json.salute; } catch (e) {}\n  try { for (const { json: h } of $('[Redmine] Get Ticket History').all()) { const i = h.issue || h; if (String(i.id) === String(id)) return saluteOf(i); } } catch (e) {}\n  return { lang: 'uk', hi: 'Привіт', name: '' };\n};\n// лише для публічних відповідей людям (укр. або англ. за мовою заявки); приватні нотатки для адміністраторів без привітань\nconst polite = (uk, en, id) => {\n  const s = _salOf(id), nm = s.name ? ', ' + s.name : '';\n  return s.lang === 'en'\n    ? `${s.hi}${nm}! Thank you for your request.\\n\\n${en || uk}\\n\\n${_kh < 18 ? 'Have a nice day!' : 'Have a nice evening!'}`\n    : `${s.hi}${nm}! Дякуємо за звернення.\\n\\n${uk}\\n\\n${_kh < 18 ? 'Гарного дня!' : 'Гарного вечора!'}`;\n};\nreturn $input.all().map(({ json: j }) => {\n  let note, noteEn = '', kind = j.action, close = false, assign = false, details = j.reason || '';\n  const failed = j.done === 'no';\n  let approval = false, payload = '';\n  if (j.action === 'request_approval') {\n    kind = 'guest_access'; assign = true; approval = true;\n    payload = JSON.stringify({ login: j.login, guest: j.guest, work_mail: j.work_mail, set_password: true, send_codes: !!j.send_codes });\n    details = j.send_codes ? 'тимчасовий пароль + резервні коди' : 'тимчасовий пароль';\n    note = `Агент підготував видачу доступу до гостьового акаунту ${j.guest}: ${details} (листи підуть на ${j.work_mail}).`\n      + (j.blocked ? ' Акаунт заблоковано через відсутність 2FA, тому потрібні й пароль, і коди.' : '')\n      + ' Щоб виконати, учасник «IT Адміни» пише в задачі коментар «Погоджую». Через 7 днів без підтвердження дію скасовано.';\n  } else if (j.action === 'unlisted') {\n    kind = 'not_authorized';\n    note = `Агент: заявку не виконано, бо автора заявки немає у списку людей, яким дозволено подавати заявки на скидання 2FA гостьового акаунта Google. Якщо це помилка, адміністратор додає автора до списку або виконує заявку вручну.`;\n  } else if (j.action === 'codes' && !failed) {\n    close = true;\n    details = `коди надіслано на ${j.work_mail}`;\n    note = `Лист із резервними кодами для входу в гостьовий акаунт Google надіслано на робочу пошту ${j.work_mail}. Після входу ГА потрібно одразу налаштувати двоетапну перевірку.`;\n    noteEn = `The email with backup codes for signing in to your Google guest account has been sent to your work address ${j.work_mail}. After signing in, please set up 2-Step Verification right away.`;\n  } else {\n    kind = 'escalate'; assign = true;\n    if (failed) details = `помилка під час видачі кодів: ${j.error}`;\n    note = `Агент: автоматично не обробляю. Причина: ${details}. Передано адміністраторам.`;\n  }\n  if (j.dry_run) {\n    note = `DRY RUN (змін не внесено). Агент ${j.action === 'codes' ? 'згенерував би резервні коди для ' + j.guest + ' і надіслав би на ' + j.work_mail\n      : j.action === 'request_approval' ? 'підготував би видачу доступу до ' + j.guest + ' (' + details + ') і чекав би «Погоджую»'\n      : j.action === 'unlisted' ? 'не виконав би заявку: ' + details : 'передав би задачу адміністраторам. Причина: ' + details}.`;\n    close = false; assign = false;  // approval лишається: сухий рядок awaiting_approval дозволяє флоу Apply показати «виконав би»\n  }\n  return { json: { ticket_id: j.ticket_id, kind, note: (j.dry_run || kind !== 'codes') ? note : polite(note, noteEn, j.ticket_id), private: j.dry_run || kind !== 'codes', close, assign,\n                   logins: j.login || '', outcome: approval ? 'awaiting_approval' : kind, details, payload, dry_run: j.dry_run,\n                   at: new Date().toISOString() } };\n});"
+    "jsCode": "const saluteOf = t => {  // як звертається автор заявки, якою мовою пише і як його звати\n  const desc = String(t.description || '');\n  const strip = x => String(x || '').replace(/https?:\\/\\/\\S+|\\S+@\\S+|\\b[\\w-]+(?:[._][\\w-]+)+\\b/g, ' ');\n  const txt = strip(desc).length >= 15 ? strip(desc) : strip(String(t.subject || '') + ' ' + desc);\n  const cyr = (txt.match(/[\\u0400-\\u04FF]/g) || []).length, lat = (txt.match(/[A-Za-z]/g) || []).length;\n  const lang = lat >= 8 && cyr * 10 < lat ? 'en' : 'uk';  // англійська, якщо кирилиці майже немає\n  const s = (desc || String(t.subject || '')).toLowerCase().replace(/^[^\\p{L}\\p{N}]+/u, '').slice(0, 80);\n  let hi;\n  if (lang === 'en') hi = /^good\\s+morning/.test(s) ? 'Good morning' : /^good\\s+afternoon/.test(s) ? 'Good afternoon' : /^good\\s+evening/.test(s) ? 'Good evening' : /^hi\\b/.test(s) ? 'Hi' : 'Hello';\n  else if (/^(доброго\\s+ранку|добрий\\s+ранок|доброе\\s+утро)/.test(s)) hi = 'Доброго ранку';\n  else if (/^(добрий\\s+день|доброго\\s+дня|добрый\\s+день)/.test(s)) hi = 'Добрий день';\n  else if (/^(добрий\\s+вечір|доброго\\s+вечора|добрый\\s+вечер)/.test(s)) hi = 'Добрий вечір';\n  else if (/^(вітаю|здрастуйте|здравствуйте)/.test(s)) hi = 'Вітаю';\n  else hi = 'Привіт';\n  const nm = String((t.author && t.author.name) || '').trim().split(/\\s+/);\n  const name = nm.length === 2 && /^[\\p{L}'’-]+$/u.test(nm[1]) ? nm[1] : '';  // у Redmine ім'я у форматі «Прізвище Ім'я»; інші формати без імені\n  return { lang, hi, name };\n};\nconst _kh = Number(new Intl.DateTimeFormat('en-GB', { timeZone: 'Europe/Kyiv', hour: 'numeric', hourCycle: 'h23' }).format(new Date()));\n// звертання, мова й ім'я автора: з Code: Parse Tickets (флоу-інструменти) або з тексту заявки (флоу Apply)\nconst _salOf = id => {\n  try { const p = $('Code: Parse Tickets').all().find(x => String(x.json.ticket_id) === String(id)); if (p && p.json.salute) return p.json.salute; } catch (e) {}\n  try { for (const { json: h } of $('[Redmine] Get Ticket History').all()) { const i = h.issue || h; if (String(i.id) === String(id)) return saluteOf(i); } } catch (e) {}\n  return { lang: 'uk', hi: 'Привіт', name: '' };\n};\n// лише для публічних відповідей людям (укр. або англ. за мовою заявки); приватні нотатки для адміністраторів без привітань\nconst polite = (uk, en, id) => {\n  const s = _salOf(id), nm = s.name ? ', ' + s.name : '';\n  return s.lang === 'en'\n    ? `${s.hi}${nm}! Thank you for your request.\\n\\n${en || uk}\\n\\n${_kh < 18 ? 'Have a nice day!' : 'Have a nice evening!'}`\n    : `${s.hi}${nm}! Дякуємо за звернення.\\n\\n${uk}\\n\\n${_kh < 18 ? 'Гарного дня!' : 'Гарного вечора!'}`;\n};\nreturn $input.all().map(({ json: j }) => {\n  let note, noteEn = '', kind = j.action, close = false, assign = false, details = j.reason || '';\n  const failed = j.done === 'no';\n  let approval = false, payload = '';\n  if (j.action === 'request_approval') {\n    kind = 'guest_access'; assign = true; approval = true;\n    payload = JSON.stringify({ login: j.login, guest: j.guest, work_mail: j.work_mail, set_password: true, send_codes: !!j.send_codes });\n    details = j.send_codes ? 'тимчасовий пароль + резервні коди' : 'тимчасовий пароль';\n    note = `Агент підготував видачу доступу до гостьового акаунту ${j.guest}: ${details} (листи підуть на ${j.work_mail}).`\n      + (j.blocked ? ' Акаунт заблоковано через відсутність 2FA, тому потрібні й пароль, і коди.' : '')\n      + (j.stale ? ` У заявці про пароль не йдеться, але в акаунт не входили ${j.idle_days} дн., тож пароль, імовірно, забутий і самих кодів для входу мало.` : '')\n      + ' Щоб виконати, учасник «IT Адміни» пише в задачі коментар «Погоджую». Через 7 днів без підтвердження дію скасовано.';\n  } else if (j.action === 'unlisted') {\n    kind = 'not_authorized';\n    note = `Агент: заявку не виконано, бо автора заявки немає у списку людей, яким дозволено подавати заявки на скидання 2FA гостьового акаунта Google. Якщо це помилка, адміністратор додає автора до списку або виконує заявку вручну.`;\n  } else if (j.action === 'codes' && !failed) {\n    close = true;\n    details = `коди надіслано на ${j.work_mail}`;\n    note = `Лист із резервними кодами для входу в гостьовий акаунт Google надіслано на робочу пошту ${j.work_mail}. Після входу ГА потрібно одразу налаштувати двоетапну перевірку. Якщо пароль гостьового акаунта невідомий, потрібна нова заявка «Прошу скинути пароль та надіслати резервний код» з робочим логіном.`;\n    noteEn = `The email with backup codes for signing in to your Google guest account has been sent to your work address ${j.work_mail}. After signing in, please set up 2-Step Verification right away. If you do not remember the password of the guest account, please create a new request asking to reset the password and send a backup code, with your work login.`;\n  } else {\n    kind = 'escalate'; assign = true;\n    if (failed) details = `помилка під час видачі кодів: ${j.error}`;\n    note = `Агент: автоматично не обробляю. Причина: ${details}. Передано адміністраторам.`;\n  }\n  if (j.dry_run) {\n    note = `DRY RUN (змін не внесено). Агент ${j.action === 'codes' ? 'згенерував би резервні коди для ' + j.guest + ' і надіслав би на ' + j.work_mail\n      : j.action === 'request_approval' ? 'підготував би видачу доступу до ' + j.guest + ' (' + details + ') і чекав би «Погоджую»'\n      : j.action === 'unlisted' ? 'не виконав би заявку: ' + details : 'передав би задачу адміністраторам. Причина: ' + details}.`;\n    close = false; assign = false;  // approval лишається: сухий рядок awaiting_approval дозволяє флоу Apply показати «виконав би»\n  }\n  return { json: { ticket_id: j.ticket_id, kind, note: (j.dry_run || kind !== 'codes') ? note : polite(note, noteEn, j.ticket_id), private: j.dry_run || kind !== 'codes', close, assign,\n                   logins: j.login || '', outcome: approval ? 'awaiting_approval' : kind, details, payload, dry_run: j.dry_run,\n                   at: new Date().toISOString() } };\n});"
    },
    "type": "n8n-nodes-base.code",
    "typeVersion": 2,
@@ -502,7 +678,7 @@
     3520,
     0
    ],
-   "id": "78d19944-1c7a-435a-b32c-44b75188a6ef",
+   "id": "cb6c548b-e951-5887-8d52-bc9bc8c8725e",
    "name": "Code: Build Report"
   },
   {
@@ -536,7 +712,7 @@
     3630,
     0
    ],
-   "id": "1f7a6e80-2485-4b82-a483-94883cdc85c3",
+   "id": "3fddaa86-df8d-5f31-a365-8e9e04454277",
    "name": "Comment In Ticket?"
   },
   {
@@ -546,6 +722,14 @@
     "notes": "={{ $json.note }}",
     "private_notes": "={{ $json.private }}",
     "additionalFields": {
+     "customFields": {
+      "field": [
+       {
+        "id": "92",
+        "value": "={{ $json.close ? 'Восстановление доступа' : '' }}"
+       }
+      ]
+     },
      "status_id": "={{ $json.close ? $('Config').first().json.resolved_status_id : undefined }}",
      "assigned_to_id": "={{ $json.assign ? $('Config').first().json.admins_group_id : undefined }}"
     },
@@ -557,7 +741,7 @@
     3740,
     0
    ],
-   "id": "3e515f58-3103-4048-83e9-13671513f76c",
+   "id": "e921ddac-8459-52e2-a657-8d6d7f92e10b",
    "name": "[Redmine] Update Ticket",
    "credentials": {
     "redmineApi": {
@@ -672,7 +856,7 @@
     3960,
     0
    ],
-   "id": "17a7489a-0e1c-46a9-be85-073d957fcf4a",
+   "id": "bf545fbf-1700-5273-85be-3cb226476752",
    "name": "[Data Table] Log Result"
   }
  ],
@@ -834,7 +1018,7 @@
     ],
     [
      {
-      "node": "Mark Failed",
+      "node": "Code: Retry Codes",
       "type": "main",
       "index": 0
      }
@@ -896,7 +1080,7 @@
    "main": [
     [
      {
-      "node": "[Google] Generate Codes",
+      "node": "[Data Table] Log Issuing",
       "type": "main",
       "index": 0
      }
@@ -906,6 +1090,17 @@
       "node": "Merge Results",
       "type": "main",
       "index": 2
+     }
+    ]
+   ]
+  },
+  "[Data Table] Log Issuing": {
+   "main": [
+    [
+     {
+      "node": "[Google] Generate Codes",
+      "type": "main",
+      "index": 0
      }
     ]
    ]
@@ -922,6 +1117,46 @@
     [
      {
       "node": "Mark Failed",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Code: Retry Codes": {
+   "main": [
+    [
+     {
+      "node": "More Retries Codes?",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "More Retries Codes?": {
+   "main": [
+    [
+     {
+      "node": "Wait: Retry Codes",
+      "type": "main",
+      "index": 0
+     }
+    ],
+    [
+     {
+      "node": "Mark Failed",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Wait: Retry Codes": {
+   "main": [
+    [
+     {
+      "node": "[Mail] Send Codes",
       "type": "main",
       "index": 0
      }

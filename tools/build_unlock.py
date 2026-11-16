@@ -1,33 +1,13 @@
 """Збирає workflows/support-agent-redmine-unlock.json (флоу «Автоматизатор: Redmine Unlock»).
 
-Запуск: python tools/build_unlock.py [--cred-id ID --cred-name NAME --table-id ID]
+Збірка і викладка: python tools/flows.py (build | diff | push).
 За замовчуванням підставляються заглушки <REDMINE_CRED>, <AUDIT_TABLE>.
 """
-import argparse, json, uuid
-from pathlib import Path
+import json
+from common import Flow, HELPERS_JS, SALUTE_JS
 
-ROOT = Path(__file__).resolve().parent.parent
 
-PARSE_JS = r"""
-const saluteOf = t => {  // як звертається автор заявки, якою мовою пише і як його звати
-  const desc = String(t.description || '');
-  const strip = x => String(x || '').replace(/https?:\/\/\S+|\S+@\S+|\b[\w-]+(?:[._][\w-]+)+\b/g, ' ');
-  const txt = strip(desc).length >= 15 ? strip(desc) : strip(String(t.subject || '') + ' ' + desc);
-  const cyr = (txt.match(/[\u0400-\u04FF]/g) || []).length, lat = (txt.match(/[A-Za-z]/g) || []).length;
-  const lang = lat >= 8 && cyr * 10 < lat ? 'en' : 'uk';  // англійська, якщо кирилиці майже немає
-  const s = (desc || String(t.subject || '')).toLowerCase().replace(/^[^\p{L}\p{N}]+/u, '').slice(0, 80);
-  let hi;
-  if (lang === 'en') hi = /^good\s+morning/.test(s) ? 'Good morning' : /^good\s+afternoon/.test(s) ? 'Good afternoon' : /^good\s+evening/.test(s) ? 'Good evening' : /^hi\b/.test(s) ? 'Hi' : 'Hello';
-  else if (/^(доброго\s+ранку|добрий\s+ранок|доброе\s+утро)/.test(s)) hi = 'Доброго ранку';
-  else if (/^(добрий\s+день|доброго\s+дня|добрый\s+день)/.test(s)) hi = 'Добрий день';
-  else if (/^(добрий\s+вечір|доброго\s+вечора|добрый\s+вечер)/.test(s)) hi = 'Добрий вечір';
-  else if (/^(вітаю|здрастуйте|здравствуйте)/.test(s)) hi = 'Вітаю';
-  else hi = 'Привіт';
-  const nm = String((t.author && t.author.name) || '').trim().split(/\s+/);
-  const name = nm.length === 2 && /^[\p{L}'’-]+$/u.test(nm[1]) ? nm[1] : '';  // у Redmine ім'я у форматі «Прізвище Ім'я»; інші формати без імені
-  return { lang, hi, name };
-};
-const cfg = $('Config').first().json;
+PARSE_JS = SALUTE_JS + r"""const cfg = $('Config').first().json;
 const allowed = String(cfg.allowed_author_ids).split(',').map(s => s.trim()).filter(Boolean);
 const everyone = allowed.includes('*');  // '*' у Config = заявки від усіх авторів (тест)
 const maxCand = Number(cfg.max_candidates);
@@ -86,40 +66,7 @@ return ins.map((it, i) => {
 });
 """
 
-REPORT_JS = r"""
-const saluteOf = t => {  // як звертається автор заявки, якою мовою пише і як його звати
-  const desc = String(t.description || '');
-  const strip = x => String(x || '').replace(/https?:\/\/\S+|\S+@\S+|\b[\w-]+(?:[._][\w-]+)+\b/g, ' ');
-  const txt = strip(desc).length >= 15 ? strip(desc) : strip(String(t.subject || '') + ' ' + desc);
-  const cyr = (txt.match(/[\u0400-\u04FF]/g) || []).length, lat = (txt.match(/[A-Za-z]/g) || []).length;
-  const lang = lat >= 8 && cyr * 10 < lat ? 'en' : 'uk';  // англійська, якщо кирилиці майже немає
-  const s = (desc || String(t.subject || '')).toLowerCase().replace(/^[^\p{L}\p{N}]+/u, '').slice(0, 80);
-  let hi;
-  if (lang === 'en') hi = /^good\s+morning/.test(s) ? 'Good morning' : /^good\s+afternoon/.test(s) ? 'Good afternoon' : /^good\s+evening/.test(s) ? 'Good evening' : /^hi\b/.test(s) ? 'Hi' : 'Hello';
-  else if (/^(доброго\s+ранку|добрий\s+ранок|доброе\s+утро)/.test(s)) hi = 'Доброго ранку';
-  else if (/^(добрий\s+день|доброго\s+дня|добрый\s+день)/.test(s)) hi = 'Добрий день';
-  else if (/^(добрий\s+вечір|доброго\s+вечора|добрый\s+вечер)/.test(s)) hi = 'Добрий вечір';
-  else if (/^(вітаю|здрастуйте|здравствуйте)/.test(s)) hi = 'Вітаю';
-  else hi = 'Привіт';
-  const nm = String((t.author && t.author.name) || '').trim().split(/\s+/);
-  const name = nm.length === 2 && /^[\p{L}'’-]+$/u.test(nm[1]) ? nm[1] : '';  // у Redmine ім'я у форматі «Прізвище Ім'я»; інші формати без імені
-  return { lang, hi, name };
-};
-const _kh = Number(new Intl.DateTimeFormat('en-GB', { timeZone: 'Europe/Kyiv', hour: 'numeric', hourCycle: 'h23' }).format(new Date()));
-// звертання, мова й ім'я автора: з Code: Parse Tickets (флоу-інструменти) або з тексту заявки (флоу Apply)
-const _salOf = id => {
-  try { const p = $('Code: Parse Tickets').all().find(x => String(x.json.ticket_id) === String(id)); if (p && p.json.salute) return p.json.salute; } catch (e) {}
-  try { for (const { json: h } of $('[Redmine] Get Ticket History').all()) { const i = h.issue || h; if (String(i.id) === String(id)) return saluteOf(i); } } catch (e) {}
-  return { lang: 'uk', hi: 'Привіт', name: '' };
-};
-// лише для публічних відповідей людям (укр. або англ. за мовою заявки); приватні нотатки для адміністраторів без привітань
-const polite = (uk, en, id) => {
-  const s = _salOf(id), nm = s.name ? ', ' + s.name : '';
-  return s.lang === 'en'
-    ? `${s.hi}${nm}! Thank you for your request.\n\n${en || uk}\n\n${_kh < 18 ? 'Have a nice day!' : 'Have a nice evening!'}`
-    : `${s.hi}${nm}! Дякуємо за звернення.\n\n${uk}\n\n${_kh < 18 ? 'Гарного дня!' : 'Гарного вечора!'}`;
-};
-const cfg = $('Config').first().json;
+REPORT_JS = HELPERS_JS + r"""const cfg = $('Config').first().json;
 const dry = cfg.dry_run === true || cfg.dry_run === 'true';
 const g = {};
 for (const { json: j } of $input.all()) {
@@ -175,21 +122,8 @@ return out;
 
 def build(cred_id, cred_name, table_id):
     cred = {"redmineApi": {"id": cred_id, "name": cred_name}}
-    nodes, conn = [], {}
-
-    def node(name, type_, params, x, y, ver=1, credentials=None, **extra):
-        n = {"parameters": params, "type": type_, "typeVersion": ver, "position": [x, y], "id": str(uuid.uuid4()), "name": name}
-        if credentials:
-            n["credentials"] = credentials
-        n.update(extra)
-        nodes.append(n)
-
-    def link(a, b, out=0, inp=0):
-        conn.setdefault(a, {"main": []})
-        m = conn[a]["main"]
-        while len(m) <= out:
-            m.append([])
-        m[out].append({"node": b, "type": "main", "index": inp})
+    f = Flow()
+    node, link, nodes, conn = f.node, f.link, f.nodes, f.conn
 
     RM = "n8n-nodes-redmine.redmine"
     cfgv = lambda k: "={{ $('Config').first().json.%s }}" % k
@@ -203,7 +137,7 @@ def build(cred_id, cred_name, table_id):
         "**DRY_RUN** (вузол Config): true = нічого не змінює, лише приватна нотатка і запис в аудит."), "height": 190, "width": 560},
         -200, -260, ver=1)
 
-    node("Every 5 Min", "n8n-nodes-base.scheduleTrigger", {"rule": {"interval": [{"field": "minutes", "minutesInterval": 5}]}}, 0, 0, ver=1.2)
+    f.every_5_min()
     node("Config", "n8n-nodes-base.set", {"assignments": {"assignments": [
         {"id": "a1", "name": "dry_run", "value": True, "type": "boolean"},
         {"id": "a2", "name": "project_id", "value": "<PROJECT_ID>", "type": "string"},
@@ -214,8 +148,7 @@ def build(cred_id, cred_name, table_id):
         {"id": "a7", "name": "admins_group_id", "value": "35", "type": "string"}]}, "options": {}}, 220, 0, ver=3.4)
     node("[Redmine] Get Locked IT Admins", RM, {"resource": "user", "operation": "getAll", "returnAll": True,
          "filters": {"group_id": cfgv("admins_group_id"), "status": "3"}, "options": {}}, 440, 0, credentials=cred, alwaysOutputData=True)
-    node("[Data Table] Get Processed", "n8n-nodes-base.dataTable", {"resource": "row", "operation": "get", "dataTableId": table,
-         "returnAll": True, "matchType": "anyCondition", "filters": {}}, 660, 0, ver=1.1, alwaysOutputData=True)
+    f.table_get("[Data Table] Get Processed", table, 660)
     node("[Redmine] Get New Tickets", RM, {"operation": "getAll", "returnAll": True, "filters": {
          "project_id": cfgv("project_id"), "tracker_id": cfgv("tracker_id"), "status_id": "1"}, "options": {}}, 880, 0, credentials=cred)
     node("Code: Parse Tickets", "n8n-nodes-base.code", {"jsCode": PARSE_JS.strip()}, 1100, 0, ver=2)
@@ -255,12 +188,7 @@ def build(cred_id, cred_name, table_id):
         "options": {}}, 2640, -120, ver=3.4)
     node("Merge Results", "n8n-nodes-base.merge", {"numberInputs": 4}, 2860, 0, ver=3.2)
     node("Code: Build Report", "n8n-nodes-base.code", {"jsCode": REPORT_JS.strip()}, 3080, 0, ver=2)
-    node("[Redmine] Update Ticket", RM, {"operation": "update", "issueId": "={{ $json.ticket_id }}", "notes": "={{ $json.note }}",
-         "private_notes": "={{ $json.private }}",
-         "additionalFields": {"customFields": {"field": [{"id": "92", "value": "={{ $json.close ? 'Восстановление доступа' : '' }}"}]},
-                              "status_id": "={{ $json.close ? $('Config').first().json.resolved_status_id : undefined }}",
-                              "assigned_to_id": "={{ $json.assign ? $('Config').first().json.admins_group_id : undefined }}"},
-         "options": {}}, 3300, 0, credentials=cred, onError="continueRegularOutput")
+    f.update_ticket(cred, 3300, issue_type="Восстановление доступа")
     node("[Data Table] Log Result", "n8n-nodes-base.dataTable", {"resource": "row", "operation": "insert", "dataTableId": table, "columns": {
         "mappingMode": "defineBelow", "matchingColumns": [], "value": {
             "ticket_id": "={{ $('Code: Build Report').item.json.ticket_id }}",
@@ -290,15 +218,3 @@ def build(cred_id, cred_name, table_id):
     link("Mark Unlocked", "Merge Results", 0, 0)
     link("Mark Unlock Failed", "Merge Results", 0, 3)
     return {"name": "Автоматизатор: Redmine Unlock", "nodes": nodes, "connections": conn, "settings": {"executionOrder": "v1"}}
-
-
-if __name__ == "__main__":
-    ap = argparse.ArgumentParser()
-    ap.add_argument("--cred-id", default="<REDMINE_CRED>")
-    ap.add_argument("--cred-name", default="Redmine <ENV> account")
-    ap.add_argument("--table-id", default="<AUDIT_TABLE>")
-    ap.add_argument("--out", default=str(ROOT / "workflows" / "support-agent-redmine-unlock.json"))
-    a = ap.parse_args()
-    wf = build(a.cred_id, a.cred_name, a.table_id)
-    Path(a.out).write_text(json.dumps(wf, ensure_ascii=False, indent=1), encoding="utf-8")
-    print("nodes:", len(wf["nodes"]), "->", a.out)

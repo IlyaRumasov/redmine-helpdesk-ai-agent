@@ -1,0 +1,702 @@
+{
+ "name": "Автоматизатор: AD Restore Apply",
+ "nodes": [
+  {
+   "parameters": {
+    "content": "## Автоматизатор: AD Restore Apply\nКожні 5 хв перевіряє заявки, для яких AD Restore підготував відновлення доступу (аудит: ad_restore / awaiting_approval).\nПісля «Погоджую» від учасника «IT Адміни» (не автора) знову звіряє кожен обліковий запис в AD і вмикає його\n(userAccountControl без ACCOUNTDISABLE, lockoutTime=0). Виконавцем задачі стає той, хто погодив.\nЗакрита задача або 7 днів без підтвердження = скасовано.\n\n**DRY_RUN** (Config): true = нічого не змінює.",
+    "height": 230,
+    "width": 640
+   },
+   "type": "n8n-nodes-base.stickyNote",
+   "typeVersion": 1,
+   "position": [
+    -200,
+    -300
+   ],
+   "id": "e1200708-58be-5b5d-ae1e-be49a38175a5",
+   "name": "Sticky Note"
+  },
+  {
+   "parameters": {
+    "rule": {
+     "interval": [
+      {
+       "field": "minutes",
+       "minutesInterval": 5
+      }
+     ]
+    }
+   },
+   "type": "n8n-nodes-base.scheduleTrigger",
+   "typeVersion": 1.2,
+   "position": [
+    0,
+    0
+   ],
+   "id": "cce62587-9169-55d9-9638-a97c6e4c4211",
+   "name": "Every 5 Min"
+  },
+  {
+   "parameters": {
+    "assignments": {
+     "assignments": [
+      {
+       "id": "a1",
+       "name": "dry_run",
+       "value": true,
+       "type": "boolean"
+      },
+      {
+       "id": "a2",
+       "name": "approve_words",
+       "value": "погоджую,підтверджую",
+       "type": "string"
+      },
+      {
+       "id": "a3",
+       "name": "pending_days",
+       "value": 7,
+       "type": "number"
+      },
+      {
+       "id": "a4",
+       "name": "resolved_status_id",
+       "value": "17",
+       "type": "string"
+      },
+      {
+       "id": "a5",
+       "name": "admins_group_id",
+       "value": "35",
+       "type": "string"
+      },
+      {
+       "id": "a6",
+       "name": "scope_dn",
+       "value": "OU=AllUsers,OU=ORG,DC=example,DC=com",
+       "type": "string"
+      },
+      {
+       "id": "a7",
+       "name": "excluded_ou",
+       "value": "OU=Уволенные",
+       "type": "string"
+      },
+      {
+       "id": "a8",
+       "name": "protected_groups",
+       "value": "Domain Admins,Enterprise Admins,Administrators,Schema Admins",
+       "type": "string"
+      },
+      {
+       "id": "a9",
+       "name": "portal_url",
+       "value": "https://reset-password.example.com/",
+       "type": "string"
+      }
+     ]
+    },
+    "options": {}
+   },
+   "type": "n8n-nodes-base.set",
+   "typeVersion": 3.4,
+   "position": [
+    220,
+    0
+   ],
+   "id": "3cd75312-4f6c-50ee-a61b-962b9133a3f4",
+   "name": "Config"
+  },
+  {
+   "parameters": {
+    "resource": "row",
+    "operation": "get",
+    "dataTableId": {
+     "__rl": true,
+     "mode": "id",
+     "value": "<AUDIT_TABLE>"
+    },
+    "returnAll": true,
+    "matchType": "anyCondition",
+    "filters": {}
+   },
+   "type": "n8n-nodes-base.dataTable",
+   "typeVersion": 1.1,
+   "position": [
+    440,
+    0
+   ],
+   "id": "c8d32ea9-140e-5481-bc5b-75f8f79e12bd",
+   "name": "[Data Table] Get Log",
+   "alwaysOutputData": true
+  },
+  {
+   "parameters": {
+    "jsCode": "const cfg = $('Config').first().json;\nconst dry = cfg.dry_run === true || cfg.dry_run === 'true';\n// у DRY RUN дивимось на найновіший запис (і сухий, і бойовий), у бойовому режимі лише бойові\nconst last = {}, newest = {};\nfor (const { json: r } of $input.all()) {\n  if (!r.ticket_id) continue;\n  if (!newest[r.ticket_id] || String(r.at) > String(newest[r.ticket_id].at)) newest[r.ticket_id] = r;\n  if (r.dry_run === true) continue;\n  if (!last[r.ticket_id] || String(r.at) > String(last[r.ticket_id].at)) last[r.ticket_id] = r;\n}\nconst out = [], SL = [];\nfor (const r of Object.values(dry ? newest : last)) {\n  if (r.kind !== 'ad_restore' || r.outcome !== 'awaiting_approval') continue;\n  let p;\n  try { p = JSON.parse(r.payload); } catch (e) { continue; }\n  const logins = (p.users || []).map(u => String(u.login).replace(/[*()\\\\\\u0000]/g, '')).filter(Boolean);\n  if (!logins.length || SL.length + logins.length > 16) continue;  // не вміщається в один пошук: наступний запуск\n  SL.push(...logins);\n  out.push({ json: { ticket_id: r.ticket_id, plan: p, prepared_at: r.at, dry_run: dry } });\n}\nwhile (SL.length < 16) SL.push('__none__');\nif (out.length) out[0].json.slots = SL;\nreturn out;"
+   },
+   "type": "n8n-nodes-base.code",
+   "typeVersion": 2,
+   "position": [
+    660,
+    0
+   ],
+   "id": "13f354f3-1c23-5e4e-bcbe-024d39a23d71",
+   "name": "Code: Match Pending"
+  },
+  {
+   "parameters": {
+    "operation": "get",
+    "issueId": "={{ $json.ticket_id }}",
+    "include": [
+     "journals"
+    ],
+    "options": {}
+   },
+   "type": "n8n-nodes-redmine.redmine",
+   "typeVersion": 1,
+   "position": [
+    880,
+    0
+   ],
+   "id": "4612afef-0eda-5998-9c78-a2876d3d49fc",
+   "name": "[Redmine] Get Ticket History",
+   "credentials": {
+    "redmineApi": {
+     "id": "<REDMINE_CRED>",
+     "name": "Redmine <ENV> account"
+    }
+   },
+   "retryOnFail": true,
+   "maxTries": 3,
+   "waitBetweenTries": 5000
+  },
+  {
+   "parameters": {
+    "resource": "user",
+    "operation": "getAll",
+    "returnAll": true,
+    "filters": {
+     "group_id": "={{ $('Config').first().json.admins_group_id }}",
+     "status": "1"
+    },
+    "options": {}
+   },
+   "type": "n8n-nodes-redmine.redmine",
+   "typeVersion": 1,
+   "position": [
+    1100,
+    0
+   ],
+   "id": "6cbb6e14-61a8-5cd3-98e3-c125ada1a146",
+   "name": "[Redmine] Get IT Admins",
+   "credentials": {
+    "redmineApi": {
+     "id": "<REDMINE_CRED>",
+     "name": "Redmine <ENV> account"
+    }
+   },
+   "executeOnce": true,
+   "alwaysOutputData": true,
+   "retryOnFail": true,
+   "maxTries": 3,
+   "waitBetweenTries": 5000
+  },
+  {
+   "parameters": {
+    "baseDN": "DC=example,DC=com",
+    "searchFor": "custom",
+    "customFilter": "=(&(objectClass=user)(|(sAMAccountName={{ $('Code: Match Pending').first().json.slots[0] }})(sAMAccountName={{ $('Code: Match Pending').first().json.slots[1] }})(sAMAccountName={{ $('Code: Match Pending').first().json.slots[2] }})(sAMAccountName={{ $('Code: Match Pending').first().json.slots[3] }})(sAMAccountName={{ $('Code: Match Pending').first().json.slots[4] }})(sAMAccountName={{ $('Code: Match Pending').first().json.slots[5] }})(sAMAccountName={{ $('Code: Match Pending').first().json.slots[6] }})(sAMAccountName={{ $('Code: Match Pending').first().json.slots[7] }})(sAMAccountName={{ $('Code: Match Pending').first().json.slots[8] }})(sAMAccountName={{ $('Code: Match Pending').first().json.slots[9] }})(sAMAccountName={{ $('Code: Match Pending').first().json.slots[10] }})(sAMAccountName={{ $('Code: Match Pending').first().json.slots[11] }})(sAMAccountName={{ $('Code: Match Pending').first().json.slots[12] }})(sAMAccountName={{ $('Code: Match Pending').first().json.slots[13] }})(sAMAccountName={{ $('Code: Match Pending').first().json.slots[14] }})(sAMAccountName={{ $('Code: Match Pending').first().json.slots[15] }})))",
+    "returnAll": true,
+    "options": {
+     "scope": "sub",
+     "attributes": [
+      "sAMAccountName",
+      "userAccountControl",
+      "memberOf",
+      "lockoutTime"
+     ]
+    }
+   },
+   "type": "n8n-nodes-base.ldap",
+   "typeVersion": 1,
+   "position": [
+    1320,
+    0
+   ],
+   "id": "a8d4c209-5e90-5c7a-9e74-0dbf90cdb5de",
+   "name": "[AD] Search Users",
+   "credentials": {
+    "ldap": {
+     "id": "<LDAP_CRED>",
+     "name": "LDAP service account"
+    }
+   },
+   "executeOnce": true,
+   "alwaysOutputData": true
+  },
+  {
+   "parameters": {
+    "jsCode": "const cfg = $('Config').first().json;\nconst scope = ',' + String(cfg.scope_dn).toLowerCase();\nconst protectedGroups = String(cfg.protected_groups).toLowerCase().split(',').map(s => s.trim()).filter(Boolean);\nconst excluded = String(cfg.excluded_ou).toLowerCase().split(';').map(s => s.trim()).filter(Boolean);\nconst words = String(cfg.approve_words).toLowerCase().split(',').map(s => s.trim()).filter(Boolean);\nconst maxAge = Number(cfg.pending_days) * 86400000;\nconst admins = new Set((($('[Redmine] Get IT Admins').first().json.users) || []).map(u => String(u.id)));\nconst one = v => Array.isArray(v) ? v[0] : v;\nconst ad = $input.all().map(i => i.json).filter(j => j.sAMAccountName);\nconst pend = $('Code: Match Pending').all();\nconst hist = $('[Redmine] Get Ticket History').all();\nconst out = [];\npend.forEach(({ json: t }, i) => {\n  const r = { ticket_id: t.ticket_id, plan: t.plan, prepared_at: t.prepared_at, dry_run: t.dry_run, action: 'escalate', reason: '' };\n  const h = hist[i] && hist[i].json || {};\n  const issue = h.issue || h;\n  if (!issue.id) { out.push({ json: { ...r, reason: 'не вдалося прочитати заявку' } }); return; }\n  const author = String(issue.author && issue.author.id);\n  if ((issue.status && issue.status.is_closed) || ['17', '21'].includes(String(issue.status && issue.status.id))) {\n    out.push({ json: { ...r, action: 'cancel', reason: 'задачу закрито без підтвердження' } }); return;\n  }\n  const isWord = n => words.includes(String(n || '').trim().toLowerCase().replace(/[.!\\s]+$/, ''));\n  const notes = (issue.journals || []).filter(x => String(x.created_on) > String(t.prepared_at) && isWord(x.notes));\n  const ok = notes.filter(x => admins.has(String(x.user && x.user.id)) && String(x.user.id) !== author);\n  if (!ok.length) {\n    if (notes.length) { out.push({ json: { ...r, reason: `підтвердження написав ${notes[0].user.name}, але він не з «IT Адміни» або є автором заявки` } }); return; }\n    if (Date.now() - Date.parse(t.prepared_at) > maxAge) { out.push({ json: { ...r, action: 'cancel', reason: `немає підтвердження понад ${cfg.pending_days} днів` } }); return; }\n    return;  // ще чекаємо\n  }\n  const base = { ...r, approved_by: ok[0].user.name, approver_id: ok[0].user.id };\n  // перед увімкненням ще раз звіряємо кожен обліковий запис з планом\n  for (const u of (t.plan.users || [])) {\n    const row = { ...base, login: u.login, dn: u.dn, name: u.name };\n    const hits = ad.filter(a => String(one(a.sAMAccountName)).toLowerCase() === u.login);\n    const bad = reason => out.push({ json: { ...row, action: 'skip', reason: `${u.login}: ${reason}` } });\n    if (hits.length !== 1) { bad('не знайдено в AD'); continue; }\n    const a = hits[0], dn = String(a.dn);\n    if (dn !== u.dn) { bad('в AD змінився DN після підготовки'); continue; }\n    if (!(',' + dn.toLowerCase()).endsWith(scope)) { bad('поза дозволеним OU'); continue; }\n    if (excluded.some(x => (',' + dn.toLowerCase()).includes(',' + x + ','))) { bad('обліковий запис в OU «Уволенные»'); continue; }\n    const groups = [].concat(a.memberOf || []).map(g => String(g).toLowerCase());\n    if (groups.some(g => protectedGroups.some(p => g.startsWith('cn=' + p + ',')))) { bad('привілейована група'); continue; }\n    const uac = parseInt(one(a.userAccountControl), 10) || 0;\n    const locked = (Number(one(a.lockoutTime)) || 0) > 0;\n    if (!(uac & 2) && !locked) { out.push({ json: { ...row, action: 'already', reason: `${u.login}: уже активний` } }); continue; }\n    out.push({ json: { ...row, action: 'enable', new_uac: String(uac & ~2) } });\n  }\n});\nreturn out;"
+   },
+   "type": "n8n-nodes-base.code",
+   "typeVersion": 2,
+   "position": [
+    1540,
+    0
+   ],
+   "id": "e20cd4ce-d323-57ad-8f7f-c1b8d5e0c2a1",
+   "name": "Code: Decide Apply"
+  },
+  {
+   "parameters": {
+    "conditions": {
+     "options": {
+      "caseSensitive": true,
+      "leftValue": "",
+      "typeValidation": "strict",
+      "version": 2
+     },
+     "conditions": [
+      {
+       "id": "c1",
+       "leftValue": "={{ $json.action === 'enable' && !$json.dry_run }}",
+       "rightValue": "",
+       "operator": {
+        "type": "boolean",
+        "operation": "true",
+        "singleValue": true
+       }
+      }
+     ],
+     "combinator": "and"
+    },
+    "options": {}
+   },
+   "type": "n8n-nodes-base.if",
+   "typeVersion": 2.2,
+   "position": [
+    1760,
+    0
+   ],
+   "id": "1d9af7f1-abb7-5d7b-b6f4-bd10d5f46957",
+   "name": "Apply Now?"
+  },
+  {
+   "parameters": {
+    "operation": "update",
+    "dn": "={{ $json.dn }}",
+    "attributes": {
+     "replace": [
+      {
+       "id": "userAccountControl",
+       "value": "={{ $json.new_uac }}"
+      },
+      {
+       "id": "lockoutTime",
+       "value": "0"
+      }
+     ]
+    }
+   },
+   "type": "n8n-nodes-base.ldap",
+   "typeVersion": 1,
+   "position": [
+    1980,
+    -160
+   ],
+   "id": "0548f921-5363-50da-aadb-1daed73c33f9",
+   "name": "[AD] Enable Account",
+   "credentials": {
+    "ldap": {
+     "id": "<LDAP_CRED>",
+     "name": "LDAP service account"
+    }
+   },
+   "onError": "continueErrorOutput"
+  },
+  {
+   "parameters": {
+    "mode": "raw",
+    "jsonOutput": "={{ JSON.stringify({ ...$('Code: Decide Apply').item.json, done: 'yes', error: '' }) }}",
+    "options": {}
+   },
+   "type": "n8n-nodes-base.set",
+   "typeVersion": 3.4,
+   "position": [
+    2200,
+    -240
+   ],
+   "id": "f73fb474-0105-5ec6-b63a-179aa3f305e8",
+   "name": "Mark Done"
+  },
+  {
+   "parameters": {
+    "mode": "raw",
+    "jsonOutput": "={{ JSON.stringify({ ...$('Code: Decide Apply').item.json, done: 'no', error: String($json.error || 'невідома помилка') }) }}",
+    "options": {}
+   },
+   "type": "n8n-nodes-base.set",
+   "typeVersion": 3.4,
+   "position": [
+    2200,
+    -80
+   ],
+   "id": "c76147e7-54ea-514a-b57c-bea7e5cdb14b",
+   "name": "Mark Failed"
+  },
+  {
+   "parameters": {
+    "numberInputs": 3
+   },
+   "type": "n8n-nodes-base.merge",
+   "typeVersion": 3.2,
+   "position": [
+    2420,
+    0
+   ],
+   "id": "12e78a3f-1a70-5fc5-8d40-f1a5b442db95",
+   "name": "Merge Results"
+  },
+  {
+   "parameters": {
+    "jsCode": "const saluteOf = t => {  // як звертається автор заявки, якою мовою пише і як його звати\n  const desc = String(t.description || '');\n  const strip = x => String(x || '').replace(/https?:\\/\\/\\S+|\\S+@\\S+|\\b[\\w-]+(?:[._][\\w-]+)+\\b/g, ' ');\n  const txt = strip(desc).length >= 15 ? strip(desc) : strip(String(t.subject || '') + ' ' + desc);\n  const cyr = (txt.match(/[\\u0400-\\u04FF]/g) || []).length, lat = (txt.match(/[A-Za-z]/g) || []).length;\n  const lang = lat >= 8 && cyr * 10 < lat ? 'en' : 'uk';  // англійська, якщо кирилиці майже немає\n  const s = (desc || String(t.subject || '')).toLowerCase().replace(/^[^\\p{L}\\p{N}]+/u, '').slice(0, 80);\n  let hi;\n  if (lang === 'en') hi = /^good\\s+morning/.test(s) ? 'Good morning' : /^good\\s+afternoon/.test(s) ? 'Good afternoon' : /^good\\s+evening/.test(s) ? 'Good evening' : /^hi\\b/.test(s) ? 'Hi' : 'Hello';\n  else if (/^(доброго\\s+ранку|добрий\\s+ранок|доброе\\s+утро)/.test(s)) hi = 'Доброго ранку';\n  else if (/^(добрий\\s+день|доброго\\s+дня|добрый\\s+день)/.test(s)) hi = 'Добрий день';\n  else if (/^(добрий\\s+вечір|доброго\\s+вечора|добрый\\s+вечер)/.test(s)) hi = 'Добрий вечір';\n  else if (/^(вітаю|здрастуйте|здравствуйте)/.test(s)) hi = 'Вітаю';\n  else hi = 'Привіт';\n  const nm = String((t.author && t.author.name) || '').trim().split(/\\s+/);\n  const name = nm.length === 2 && /^[\\p{L}'’-]+$/u.test(nm[1]) ? nm[1] : '';  // у Redmine ім'я у форматі «Прізвище Ім'я»; інші формати без імені\n  return { lang, hi, name };\n};\nconst _kh = Number(new Intl.DateTimeFormat('en-GB', { timeZone: 'Europe/Kyiv', hour: 'numeric', hourCycle: 'h23' }).format(new Date()));\n// звертання, мова й ім'я автора: з Code: Parse Tickets (флоу-інструменти) або з тексту заявки (флоу Apply)\nconst _salOf = id => {\n  try { const p = $('Code: Parse Tickets').all().find(x => String(x.json.ticket_id) === String(id)); if (p && p.json.salute) return p.json.salute; } catch (e) {}\n  try { for (const { json: h } of $('[Redmine] Get Ticket History').all()) { const i = h.issue || h; if (String(i.id) === String(id)) return saluteOf(i); } } catch (e) {}\n  return { lang: 'uk', hi: 'Привіт', name: '' };\n};\n// лише для публічних відповідей людям (укр. або англ. за мовою заявки); приватні нотатки для адміністраторів без привітань\nconst polite = (uk, en, id) => {\n  const s = _salOf(id), nm = s.name ? ', ' + s.name : '';\n  return s.lang === 'en'\n    ? `${s.hi}${nm}! Thank you for your request.\\n\\n${en || uk}\\n\\n${_kh < 18 ? 'Have a nice day!' : 'Have a nice evening!'}`\n    : `${s.hi}${nm}! Дякуємо за звернення.\\n\\n${uk}\\n\\n${_kh < 18 ? 'Гарного дня!' : 'Гарного вечора!'}`;\n};\n\nconst cfg = $('Config').first().json;\nconst g = {};\nfor (const { json: j } of $input.all()) {\n  const t = g[j.ticket_id] = g[j.ticket_id] || { id: j.ticket_id, dry: j.dry_run, plan: j.plan, approved_by: j.approved_by, approver_id: j.approver_id, ok: [], bad: [], top: null };\n  if (j.action === 'cancel' || (j.action === 'escalate' && !j.login)) t.top = j;\n  else if (j.action === 'enable' && j.done === 'yes') t.ok.push(j.login);\n  else if (j.action === 'enable' && j.done === 'no') t.bad.push(`${j.login}: помилка AD (${j.error})`);\n  else if (j.action === 'enable') t.ok.push(j.login + ' (сухий запуск)');\n  else if (j.action === 'already') t.ok.push(j.login + ' (уже був активний)');\n  else t.bad.push(j.reason);\n}\nreturn Object.values(g).map(t => {\n  const all = (t.plan.users || []).map(u => u.login).join(',');\n  let note, outcome, close = false, assign = false, pub = false, details;\n  if (t.top && t.top.action === 'cancel') {\n    outcome = t.dry ? 'dry_cancelled' : 'cancelled'; details = t.top.reason;\n    note = `Агент: відновлення доступу скасовано (${details}). Якщо воно ще потрібне, створіть нову заявку.`;\n  } else if (t.top) {\n    outcome = t.dry ? 'dry_escalate' : 'escalate'; assign = !t.dry; details = t.top.reason;\n    note = `Агент: відновлення доступу не виконано. Причина: ${details}. Потрібна перевірка людиною.`;\n  } else if (t.dry) {\n    outcome = 'dry_applied'; details = t.ok.join(', ') + (t.bad.length ? ` | пропустив би: ${t.bad.join('; ')}` : '');\n    note = `DRY RUN (змін не внесено). Агент увімкнув би облікові записи: ${t.ok.join(', ') || '(жодного)'}${t.bad.length ? '. Пропустив би: ' + t.bad.join('; ') : ''}.`;\n  } else if (!t.bad.length) {\n    outcome = 'applied'; close = true; pub = true; details = `увімкнено: ${t.ok.join(', ')}, підтвердив ${t.approved_by}`;\n    note = polite(`Облікові записи увімкнено: ${t.ok.join(', ')}. Якщо потрібно змінити пароль, скористайтеся порталом ${cfg.portal_url}`,\n      `The accounts have been enabled: ${t.ok.join(', ')}. If you need to change the password, use the portal ${cfg.portal_url}`, t.id);\n  } else {\n    outcome = 'escalate'; assign = true; details = `не вдалося: ${t.bad.join('; ')}` + (t.ok.length ? `; виконано: ${t.ok.join(', ')}` : '');\n    note = `Агент: відновлення доступу виконано не повністю. ${details}. Потрібна перевірка людиною.`;\n  }\n  return { json: { ticket_id: t.id, kind: 'ad_restore', note, private: !pub, close, assign, approver_id: close ? t.approver_id : undefined,\n                   logins: all, outcome, details, payload: JSON.stringify(t.plan), dry_run: t.dry, at: new Date().toISOString() } };\n});"
+   },
+   "type": "n8n-nodes-base.code",
+   "typeVersion": 2,
+   "position": [
+    2640,
+    0
+   ],
+   "id": "97978332-9e39-5a82-8af4-b4b824b04ee6",
+   "name": "Code: Build Report"
+  },
+  {
+   "parameters": {
+    "operation": "update",
+    "issueId": "={{ $json.ticket_id }}",
+    "notes": "={{ $json.note }}",
+    "private_notes": "={{ $json.private }}",
+    "additionalFields": {
+     "customFields": {
+      "field": [
+       {
+        "id": "92",
+        "value": "={{ $json.close ? 'Восстановление доступа' : '' }}"
+       }
+      ]
+     },
+     "status_id": "={{ $json.close ? $('Config').first().json.resolved_status_id : undefined }}",
+     "assigned_to_id": "={{ $json.assign ? $('Config').first().json.admins_group_id : ($json.approver_id || undefined) }}"
+    },
+    "options": {}
+   },
+   "type": "n8n-nodes-redmine.redmine",
+   "typeVersion": 1,
+   "position": [
+    2860,
+    0
+   ],
+   "id": "874af6f4-23c5-51a3-842c-52742f06c919",
+   "name": "[Redmine] Update Ticket",
+   "credentials": {
+    "redmineApi": {
+     "id": "<REDMINE_CRED>",
+     "name": "Redmine <ENV> account"
+    }
+   },
+   "onError": "continueRegularOutput"
+  },
+  {
+   "parameters": {
+    "resource": "row",
+    "operation": "insert",
+    "dataTableId": {
+     "__rl": true,
+     "mode": "id",
+     "value": "<AUDIT_TABLE>"
+    },
+    "columns": {
+     "mappingMode": "defineBelow",
+     "matchingColumns": [],
+     "value": {
+      "ticket_id": "={{ $('Code: Build Report').item.json.ticket_id }}",
+      "kind": "={{ $('Code: Build Report').item.json.kind }}",
+      "logins": "={{ $('Code: Build Report').item.json.logins }}",
+      "outcome": "={{ $('Code: Build Report').item.json.outcome }}",
+      "dry_run": "={{ $('Code: Build Report').item.json.dry_run }}",
+      "details": "={{ $('Code: Build Report').item.json.details }}",
+      "at": "={{ $('Code: Build Report').item.json.at }}",
+      "payload": "={{ $('Code: Build Report').item.json.payload }}"
+     },
+     "schema": [
+      {
+       "id": "ticket_id",
+       "displayName": "ticket_id",
+       "required": false,
+       "defaultMatch": false,
+       "display": true,
+       "type": "number",
+       "canBeUsedToMatch": true
+      },
+      {
+       "id": "kind",
+       "displayName": "kind",
+       "required": false,
+       "defaultMatch": false,
+       "display": true,
+       "type": "string",
+       "canBeUsedToMatch": true
+      },
+      {
+       "id": "logins",
+       "displayName": "logins",
+       "required": false,
+       "defaultMatch": false,
+       "display": true,
+       "type": "string",
+       "canBeUsedToMatch": true
+      },
+      {
+       "id": "outcome",
+       "displayName": "outcome",
+       "required": false,
+       "defaultMatch": false,
+       "display": true,
+       "type": "string",
+       "canBeUsedToMatch": true
+      },
+      {
+       "id": "dry_run",
+       "displayName": "dry_run",
+       "required": false,
+       "defaultMatch": false,
+       "display": true,
+       "type": "boolean",
+       "canBeUsedToMatch": true
+      },
+      {
+       "id": "details",
+       "displayName": "details",
+       "required": false,
+       "defaultMatch": false,
+       "display": true,
+       "type": "string",
+       "canBeUsedToMatch": true
+      },
+      {
+       "id": "at",
+       "displayName": "at",
+       "required": false,
+       "defaultMatch": false,
+       "display": true,
+       "type": "string",
+       "canBeUsedToMatch": true
+      },
+      {
+       "id": "payload",
+       "displayName": "payload",
+       "required": false,
+       "defaultMatch": false,
+       "display": true,
+       "type": "string",
+       "canBeUsedToMatch": true
+      }
+     ]
+    },
+    "options": {}
+   },
+   "type": "n8n-nodes-base.dataTable",
+   "typeVersion": 1.1,
+   "position": [
+    3080,
+    0
+   ],
+   "id": "3e273ba1-14ca-56d0-b997-496bbe4a6e55",
+   "name": "[Data Table] Log Result"
+  }
+ ],
+ "connections": {
+  "[Redmine] Update Ticket": {
+   "main": [
+    [
+     {
+      "node": "[Data Table] Log Result",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Every 5 Min": {
+   "main": [
+    [
+     {
+      "node": "Config",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Config": {
+   "main": [
+    [
+     {
+      "node": "[Data Table] Get Log",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "[Data Table] Get Log": {
+   "main": [
+    [
+     {
+      "node": "Code: Match Pending",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Code: Match Pending": {
+   "main": [
+    [
+     {
+      "node": "[Redmine] Get Ticket History",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "[Redmine] Get Ticket History": {
+   "main": [
+    [
+     {
+      "node": "[Redmine] Get IT Admins",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "[Redmine] Get IT Admins": {
+   "main": [
+    [
+     {
+      "node": "[AD] Search Users",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "[AD] Search Users": {
+   "main": [
+    [
+     {
+      "node": "Code: Decide Apply",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Code: Decide Apply": {
+   "main": [
+    [
+     {
+      "node": "Apply Now?",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Merge Results": {
+   "main": [
+    [
+     {
+      "node": "Code: Build Report",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Code: Build Report": {
+   "main": [
+    [
+     {
+      "node": "[Redmine] Update Ticket",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Apply Now?": {
+   "main": [
+    [
+     {
+      "node": "[AD] Enable Account",
+      "type": "main",
+      "index": 0
+     }
+    ],
+    [
+     {
+      "node": "Merge Results",
+      "type": "main",
+      "index": 2
+     }
+    ]
+   ]
+  },
+  "[AD] Enable Account": {
+   "main": [
+    [
+     {
+      "node": "Mark Done",
+      "type": "main",
+      "index": 0
+     }
+    ],
+    [
+     {
+      "node": "Mark Failed",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Mark Done": {
+   "main": [
+    [
+     {
+      "node": "Merge Results",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Mark Failed": {
+   "main": [
+    [
+     {
+      "node": "Merge Results",
+      "type": "main",
+      "index": 1
+     }
+    ]
+   ]
+  }
+ },
+ "settings": {
+  "executionOrder": "v1"
+ }
+}

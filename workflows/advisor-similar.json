@@ -17,7 +17,7 @@
     0,
     0
    ],
-   "id": "93b7547c-c00b-4952-8ee6-75f358d38665",
+   "id": "a715e156-eb15-5306-bcc1-e07220d2b691",
    "name": "When Called by Agent"
   },
   {
@@ -30,7 +30,7 @@
     220,
     0
    ],
-   "id": "2c89982a-04de-4f51-bee7-158a1ef69d97",
+   "id": "da66ef18-0b69-5cda-a431-b482ca7f8d15",
    "name": "Code: Prepare"
   },
   {
@@ -57,7 +57,7 @@
     440,
     0
    ],
-   "id": "aead7929-f42b-43d5-86c9-9d0539514fd5",
+   "id": "c7f9706c-0151-5253-acea-5b918c263334",
    "name": "[Gemini] Embed Query",
    "credentials": {
     "googlePalmApi": {
@@ -77,7 +77,7 @@
     660,
     0
    ],
-   "id": "9b9a0a10-c1fb-4f8f-b10f-0d5b99d54261",
+   "id": "a59ba5ed-072c-561f-8803-b8801a1bf23a",
    "name": "Code: Search Body"
   },
   {
@@ -104,7 +104,7 @@
     880,
     0
    ],
-   "id": "3d0b6f89-5911-40e4-86a7-d6fe12363de2",
+   "id": "cc1b45d1-bb7e-585a-99b1-3dfe8019d88f",
    "name": "[Qdrant] Search",
    "credentials": {
     "qdrantApi": {
@@ -124,7 +124,7 @@
     1100,
     0
    ],
-   "id": "ae7468f5-e66e-4fda-b380-dd59fa0490fb",
+   "id": "d8eebdcc-2872-50f2-8b69-b0e4d8dc7a72",
    "name": "Code: Result"
   },
   {
@@ -139,7 +139,7 @@
     -60,
     -260
    ],
-   "id": "d4caeb08-f448-4e10-aea6-6f0725ce8c39",
+   "id": "00399409-ed24-5b34-95e8-135f618dcdb9",
    "name": "Sticky Note"
   }
  ],

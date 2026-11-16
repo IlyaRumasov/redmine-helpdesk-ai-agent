@@ -4,12 +4,10 @@
 «корисно» або «не те» і записує їх у таблицю support_agent_advisor_feedback (journal_id унікальний: повторно не пишемо).
 Нічого не змінює в Redmine, лише читає.
 
-Запуск: python tools/build_advisor_feedback.py [--redmine-cred ID --redmine-name N --audit-table ID --feedback-table ID]
+Збірка і викладка: python tools/flows.py (build | diff | push).
 """
-import argparse, json, uuid
-from pathlib import Path
+import json, uuid
 
-ROOT = Path(__file__).resolve().parent.parent
 
 TICKETS_JS = r"""
 const cfg = $('Config').first().json;
@@ -85,14 +83,3 @@ def build(rm_id, rm_name, audit_table, fb_table, trigger=True):
         conn[a] = {"main": [[{"node": b, "type": "main", "index": 0}]]}
     settings = {"executionOrder": "v1", "timezone": "Europe/Kyiv"}
     return {"name": "Сервіс: Advisor Feedback", "nodes": nodes, "connections": conn, "settings": settings}
-
-
-if __name__ == "__main__":
-    ap = argparse.ArgumentParser()
-    for k, d in [("redmine-cred", "<REDMINE_CRED>"), ("redmine-name", "Redmine <ENV> account"), ("audit-table", "<AUDIT_TABLE>"), ("feedback-table", "<FEEDBACK_TABLE>")]:
-        ap.add_argument("--" + k, default=d)
-    ap.add_argument("--out", default=str(ROOT / "workflows" / "support-agent-advisor-feedback.json"))
-    a = ap.parse_args()
-    wf = build(a.redmine_cred, a.redmine_name, a.audit_table, a.feedback_table)
-    Path(a.out).write_text(json.dumps(wf, ensure_ascii=False, indent=1), encoding="utf-8")
-    print("nodes:", len(wf["nodes"]), "->", a.out)

@@ -4,12 +4,11 @@
 лише для читання (під-воркфлоу build_advisor_tools.py) -> код перевіряє текст -> приватна нотатка -> рядок аудиту.
 Агент нічого не змінює: нотатку публікує вузол флоу, а не модель. DRY_RUN=true: нотатка лише в аудит, у заявку нічого не пишеться.
 
-Запуск: python tools/build_advisor_agent.py  (пише workflows/advisor-agent.json із заглушками)
+Збірка і викладка: python tools/flows.py (build | diff | push).
 """
-import json, sys, uuid
-from pathlib import Path
+import json
+from common import Flow
 
-ROOT = Path(__file__).resolve().parent.parent
 
 SYSTEM = """You are the first-line IT support ADVISOR for a Redmine HelpDesk. You write ONE private note for the support engineer who will pick up the ticket. You never talk to the requester and you never change anything.
 
@@ -21,7 +20,7 @@ HOW TO WORK
 - Tools: ticket_history (comments of this ticket), similar_tickets (anonymized solved tickets), policy_search (internal policies and how-to guides), ad_user_status (AD account state by exact login), google_guest_status (Google guest account state by exact login), glpi_equipment (equipment by exact login).
 - Use ad_user_status, google_guest_status and glpi_equipment ONLY with a login that is explicitly written in the ticket (formats like name.surname, ms.x.y, mdy_x_y). Never guess or build a login. If there is no login, say so.
 - LOGINS: the work login is the part of the work e-mail before @ (name.surname@example.com -> name.surname). A project nickname like mdy_name_surname is NOT an AD login: if ad_user_status says found=false for it, do not treat that as a problem, and check the work login instead. The guest Google account is built from the work login by the tool itself (login_example.com@guests.example.com.guest.google).
-- GOOGLE GUEST: if the screenshot or text shows "Verify it's you" or a verification/sign-in prompt for a guest.google account and google_guest_status shows enrolled_2sv=false, state this as the likely cause (a guest account without 2FA cannot pass re-verification; the user needs a password and a backup code), and propose issuing backup codes via the Google Guest Access automation. Do not suggest incognito or clearing cache as the main step in that case.
+- GOOGLE GUEST: if the screenshot or text shows "Verify it's you" or a verification/sign-in prompt for a guest.google account and google_guest_status shows enrolled_2sv=false, state this as the likely cause (a guest account without 2FA cannot pass re-verification; the user needs a password and a backup code), and propose issuing backup codes via the Google Guest Access automation; if last_login is older than 30 days the password is probably forgotten too, so propose a password reset plus codes (the automation prepares it and waits for an IT admin to confirm with «Погоджую»), not codes alone. Do not suggest incognito or clearing cache as the main step in that case.
 - Facts about systems come ONLY from tool results. If a tool returned ok=false, restricted=true or found=false, say exactly that. Never claim an action was done, never invent ticket numbers or document names.
 - similar_tickets results are hints, not truth: mention a ticket number only if its text really matches the problem.
 - similar_tickets also returns approved_playbooks: instructions approved by the IT team. If one really matches the request, base the proposal on its steps (concrete clicks and order, in your own words), and cite it as playbook-N in the sources. A playbook beats an older ticket when they differ. If none matches, ignore them.
@@ -45,20 +44,8 @@ OUTPUT FORMAT (plain text, no markdown tables, at most 1500 characters):
 
 
 def build(rm_id, rm_name, gem_id, gem_name, table_id, tools):
-    nodes, conn = [], {}
-
-    def node(name, type_, params, x, y, ver=1, credentials=None, **extra):
-        n = {"parameters": params, "type": type_, "typeVersion": ver, "position": [x, y], "id": str(uuid.uuid4()), "name": name}
-        if credentials:
-            n["credentials"] = credentials
-        n.update(extra)
-        nodes.append(n)
-
-    def link(a, b, out=0, inp=0, kind="main"):
-        m = conn.setdefault(a, {}).setdefault(kind, [])
-        while len(m) <= out:
-            m.append([])
-        m[out].append({"node": b, "type": kind, "index": inp})
+    f = Flow()
+    node, link, nodes, conn = f.node, f.link, f.nodes, f.conn
 
     rmc = {"redmineApi": {"id": rm_id, "name": rm_name}}
     table = {"__rl": True, "mode": "id", "value": table_id}
@@ -79,8 +66,7 @@ def build(rm_id, rm_name, gem_id, gem_name, table_id, tools):
         {"id": "a5", "name": "max_age_hours", "value": "72", "type": "string"},
         {"id": "a6", "name": "note_limit", "value": "1800", "type": "string"},
         {"id": "a7", "name": "admins_group_id", "value": "35", "type": "string"}]}, "options": {}}, 220, 0, ver=3.4)
-    node("[Data Table] Get Log", "n8n-nodes-base.dataTable", {"resource": "row", "operation": "get", "dataTableId": table,
-         "returnAll": True, "matchType": "anyCondition", "filters": {}}, 440, 0, ver=1.1, alwaysOutputData=True)
+    f.table_get("[Data Table] Get Log", table, 440)
     node("Code: Pick Tickets", "n8n-nodes-base.code", {"jsCode": r"""
 // Заявки «інше» (рядок dispatch/other) за останні max_age_hours, по яких радник ще не писав; не більше max_per_run за прогін
 const cfg = $('Config').first().json;
@@ -190,12 +176,3 @@ return { json: { ticket_id: n.ticket_id, kind: 'advisor', logins: '', outcome: f
     for tname, *_ in specs:
         link(tname, "AI Agent: Advisor", 0, 0, "ai_tool")
     return {"name": "Радник: Агент", "nodes": nodes, "connections": conn, "settings": {"executionOrder": "v1"}}
-
-
-if __name__ == "__main__":
-    sys.stdout.reconfigure(encoding="utf-8")
-    wf = build("<ID>", "<NAME>", "<GEMINI_CRED>", "<NAME>", "<AUDIT_TABLE>",
-               {k: f"<TOOL_{k.upper()}_ID>" for k in ("ticket", "similar", "policies", "ad", "google", "glpi")})
-    out = ROOT / "workflows" / "advisor-agent.json"
-    out.write_text(json.dumps(wf, ensure_ascii=False, indent=1), encoding="utf-8")
-    print("nodes:", len(wf["nodes"]), "->", out)

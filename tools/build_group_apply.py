@@ -4,14 +4,11 @@
 після коментаря «Погоджую» від учасника «IT Адміни» (не автора заявки): POST /groups/<id>/users.json, потім перевірка членства,
 відповідь авторові і закриття задачі.
 
-Запуск: python tools/build_group_apply.py [--redmine-cred ID --redmine-name N --http-cred ID --http-name N --table-id ID]
+Збірка і викладка: python tools/flows.py (build | diff | push).
 """
-import argparse, json, uuid
-from pathlib import Path
-import build_guest
+import json
+from common import Flow, HELPERS_JS as HELPERS
 
-ROOT = Path(__file__).resolve().parent.parent
-HELPERS = build_guest.REPORT_JS.split("return $input.all()")[0]  # saluteOf, polite
 
 MATCH_JS = r"""
 const cfg = $('Config').first().json;
@@ -113,18 +110,8 @@ return rows.map(r => ({ json: { ...r, kind: 'group_add', at: new Date().toISOStr
 def build(rm_id, rm_name, http_id, http_name, table_id):
     rmc = {"redmineApi": {"id": rm_id, "name": rm_name}}
     hc = {"httpHeaderAuth": {"id": http_id, "name": http_name}}
-    nodes, conn = [], {}
-
-    def node(name, type_, params, x, y, ver=1, **extra):
-        n = {"parameters": params, "type": type_, "typeVersion": ver, "position": [x, y], "id": str(uuid.uuid4()), "name": name}
-        n.update(extra)
-        nodes.append(n)
-
-    def link(a, b, out=0, inp=0):
-        m = conn.setdefault(a, {"main": []})["main"]
-        while len(m) <= out:
-            m.append([])
-        m[out].append({"node": b, "type": "main", "index": inp})
+    f = Flow()
+    node, link, nodes, conn = f.node, f.link, f.nodes, f.conn
 
     RM = "n8n-nodes-redmine.redmine"
     table = {"__rl": True, "mode": "id", "value": table_id}
@@ -138,7 +125,7 @@ def build(rm_id, rm_name, http_id, http_name, table_id):
         "Після коментаря «Погоджую» від учасника «IT Адміни» (не автора) додає людей до групи, перевіряє членство,\n"
         "відповідає авторові й закриває задачу. Закрита задача або 7 днів без підтвердження = скасовано.\n\n"
         "**DRY_RUN** (Config): true = нічого не змінює."), "height": 200, "width": 640}, -200, -300)
-    node("Every 5 Min", "n8n-nodes-base.scheduleTrigger", {"rule": {"interval": [{"field": "minutes", "minutesInterval": 5}]}}, 0, 0, ver=1.2)
+    f.every_5_min()
     node("Config", "n8n-nodes-base.set", {"assignments": {"assignments": [
         {"id": "a1", "name": "dry_run", "value": True, "type": "boolean"},
         {"id": "a2", "name": "approve_words", "value": "погоджую,підтверджую", "type": "string"},
@@ -147,8 +134,7 @@ def build(rm_id, rm_name, http_id, http_name, table_id):
         {"id": "a5", "name": "admins_group_id", "value": "35", "type": "string"},
         {"id": "a6", "name": "redmine_url", "value": "<REDMINE_URL>", "type": "string"},
         {"id": "a7", "name": "group_id", "value": "41", "type": "string"}]}, "options": {}}, 220, 0, ver=3.4)
-    node("[Data Table] Get Log", "n8n-nodes-base.dataTable", {"resource": "row", "operation": "get", "dataTableId": table,
-         "returnAll": True, "matchType": "anyCondition", "filters": {}}, 440, 0, ver=1.1, alwaysOutputData=True)
+    f.table_get("[Data Table] Get Log", table, 440)
     node("Code: Match Pending", "n8n-nodes-base.code", {"jsCode": MATCH_JS.strip()}, 660, 0, ver=2)
     node("[Redmine] Get Ticket History", RM, {"operation": "get", "issueId": "={{ $json.ticket_id }}", "include": ["journals"], "options": {}},
          880, 0, credentials=rmc)
@@ -169,19 +155,8 @@ def build(rm_id, rm_name, http_id, http_name, table_id):
          2200, -120, ver=4.2, credentials=hc, onError="continueRegularOutput")
     node("Merge Results", "n8n-nodes-base.merge", {"numberInputs": 2}, 2420, 0, ver=3.2)
     node("Code: Build Report", "n8n-nodes-base.code", {"jsCode": REPORT_JS.strip()}, 2640, 0, ver=2)
-    node("[Redmine] Update Ticket", RM, {"operation": "update", "issueId": "={{ $json.ticket_id }}", "notes": "={{ $json.note }}",
-         "private_notes": "={{ $json.private }}",
-         "additionalFields": {"customFields": {"field": [{"id": "92", "value": "={{ $json.close ? 'Выдача/передача доступа' : '' }}"}]},
-                              "status_id": "={{ $json.close ? $('Config').first().json.resolved_status_id : undefined }}",
-                              "assigned_to_id": "={{ $json.assign ? $('Config').first().json.admins_group_id : ($json.approver_id || undefined) }}"},
-         "options": {}}, 2860, 0, credentials=rmc, onError="continueRegularOutput")
-    cols = [("ticket_id", "number"), ("kind", "string"), ("logins", "string"), ("outcome", "string"), ("dry_run", "boolean"),
-            ("details", "string"), ("at", "string"), ("payload", "string")]
-    node("[Data Table] Log Result", "n8n-nodes-base.dataTable", {"resource": "row", "operation": "insert", "dataTableId": table, "columns": {
-        "mappingMode": "defineBelow", "matchingColumns": [],
-        "value": {c: "={{ $('Code: Build Report').item.json.%s }}" % c for c, _ in cols},
-        "schema": [{"id": c, "displayName": c, "required": False, "defaultMatch": False, "display": True, "type": t, "canBeUsedToMatch": True} for c, t in cols]},
-        "options": {}}, 3080, 0, ver=1.1)
+    f.update_ticket(rmc, 2860, issue_type="Выдача/передача доступа", approver=True)
+    f.log_result(table, 3080)
     for a, b in [("Every 5 Min", "Config"), ("Config", "[Data Table] Get Log"), ("[Data Table] Get Log", "Code: Match Pending"),
                  ("Code: Match Pending", "[Redmine] Get Ticket History"), ("[Redmine] Get Ticket History", "[Redmine] Get IT Admins"),
                  ("[Redmine] Get IT Admins", "Code: Decide Apply"), ("Code: Decide Apply", "Apply Now?"),
@@ -196,15 +171,3 @@ def build(rm_id, rm_name, http_id, http_name, table_id):
         if n["name"] in ("[Redmine] Get Ticket History", "[Redmine] Get IT Admins", "[Redmine] Verify Membership"):
             n.update({"retryOnFail": True, "maxTries": 3, "waitBetweenTries": 5000})
     return {"name": "Автоматизатор: Redmine Group Apply", "nodes": nodes, "connections": conn, "settings": {"executionOrder": "v1"}}
-
-
-if __name__ == "__main__":
-    ap = argparse.ArgumentParser()
-    for k, d in [("redmine-cred", "<REDMINE_CRED>"), ("redmine-name", "Redmine <ENV> account"), ("http-cred", "<REDMINE_HTTP_CRED>"),
-                 ("http-name", "Redmine HTTP header auth"), ("table-id", "<AUDIT_TABLE>")]:
-        ap.add_argument("--" + k, default=d)
-    ap.add_argument("--out", default=str(ROOT / "workflows" / "support-agent-redmine-group-apply.json"))
-    a = ap.parse_args()
-    wf = build(a.redmine_cred, a.redmine_name, a.http_cred, a.http_name, a.table_id)
-    Path(a.out).write_text(json.dumps(wf, ensure_ascii=False, indent=1), encoding="utf-8")
-    print("nodes:", len(wf["nodes"]), "->", a.out)

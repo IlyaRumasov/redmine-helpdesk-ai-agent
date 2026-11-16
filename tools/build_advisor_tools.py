@@ -8,12 +8,11 @@ advisor_google_guest  стан гостьового акаунта Google: іс�
 advisor_glpi          техніка за користувачем у GLPI: тип, назва, інв. номер, статус
 
 Кожен інструмент перевіряє формат входу в коді, робить лише GET/search і повертає фіксований набір полів.
-Запуск: python tools/build_advisor_tools.py  (пише workflows/advisor-*.json із заглушками)
+Збірка і викладка: python tools/flows.py (build | diff | push).
 """
-import copy, json, re, sys, uuid
+import json, uuid
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parent.parent
 GLPI_JS = Path(r"C:\Claude\staff-offboarding\src\glpi.js")
 
 QDRANT = "http://<QDRANT_HOST>:6333"
@@ -234,13 +233,3 @@ def build_all(cfg):
         "advisor-google-guest": google_tool(*cfg["google"]),
         "advisor-glpi": glpi_tool(*cfg["glpi"]),
     }
-
-
-if __name__ == "__main__":
-    sys.stdout.reconfigure(encoding="utf-8")
-    ph = ("<ID>", "<NAME>")
-    flows = build_all({"rm": ph, "gem": {"id": "<GEMINI_CRED>", "name": "<NAME>"}, "ldap": ph, "google": ph, "glpi": ("<ID>", "<NAME>", "<GLPI_URL>")})
-    (ROOT / "workflows").mkdir(exist_ok=True)
-    for k, wf in flows.items():
-        (ROOT / "workflows" / f"{k}.json").write_text(json.dumps(wf, ensure_ascii=False, indent=1), encoding="utf-8")
-        print(k, len(wf["nodes"]), "вузлів")

@@ -13,7 +13,7 @@
     -200,
     -300
    ],
-   "id": "088246d7-1c28-448c-a6f4-8ba1a82172b4",
+   "id": "8db25b1d-d542-58d8-88f2-c8e2a0920cf9",
    "name": "Sticky Note"
   },
   {
@@ -33,7 +33,7 @@
     0,
     0
    ],
-   "id": "cfb2cea9-ec91-4808-94fd-91f1b96b6e1a",
+   "id": "72dd0dfc-2ce7-5ae6-8b46-204b21fb4a02",
    "name": "Every 5 Min"
   },
   {
@@ -98,7 +98,7 @@
     220,
     0
    ],
-   "id": "3aa672df-c225-47ff-b59f-2cb846062ec5",
+   "id": "45f51801-c8ad-5f02-ab27-3d34b81556e3",
    "name": "Config"
   },
   {
@@ -120,7 +120,7 @@
     440,
     0
    ],
-   "id": "567c0de5-8385-416c-bc17-79f60a8e48fb",
+   "id": "312b2fd3-ecf6-5f1d-9a46-13093a343b07",
    "name": "[Data Table] Get Log",
    "alwaysOutputData": true
   },
@@ -134,7 +134,7 @@
     880,
     0
    ],
-   "id": "d385bbf9-b7e7-4440-ba2d-a7188ef22e29",
+   "id": "86ffd13e-5147-5dc7-823e-91b4713b63eb",
    "name": "Code: Match Pending"
   },
   {
@@ -152,7 +152,7 @@
     1100,
     0
    ],
-   "id": "4b8627f6-e42d-43b7-bbdd-49f3b9048a34",
+   "id": "7f4b4f99-6cbf-5d13-b381-1235e07e1845",
    "name": "[Redmine] Get Ticket History",
    "credentials": {
     "redmineApi": {
@@ -178,7 +178,7 @@
     1320,
     0
    ],
-   "id": "74358f25-8ffd-48fa-b5d8-46e02fa192f8",
+   "id": "39e70dfb-8781-59e4-86b5-5cd655885cc7",
    "name": "[Redmine] Get IT Admins",
    "credentials": {
     "redmineApi": {
@@ -209,7 +209,7 @@
     1540,
     0
    ],
-   "id": "3f16ad82-f22b-4979-b14d-87bdfb04af32",
+   "id": "25fd9954-d99a-5f55-94e2-b2058b79fcf4",
    "name": "[AD] Search Users",
    "credentials": {
     "ldap": {
@@ -222,7 +222,7 @@
   },
   {
    "parameters": {
-    "jsCode": "const cfg = $('Config').first().json;\nconst scope = ',' + String(cfg.scope_dn).toLowerCase();\nconst words = String(cfg.approve_words).toLowerCase().split(',').map(s => s.trim()).filter(Boolean);\nconst maxAge = Number(cfg.pending_days) * 86400000;\nconst admins = new Set((($('[Redmine] Get IT Admins').first().json.users) || []).map(u => String(u.id)));\nconst one = v => Array.isArray(v) ? v[0] : v;\nconst ad = $input.all().map(i => i.json).filter(j => j.sAMAccountName);\nconst hist = {};\nfor (const { json: h } of $('[Redmine] Get Ticket History').all()) { const i = h.issue || h; if (i.id) hist[i.id] = i; }\nconst out = [];\nfor (const { json: t } of $('Code: Match Pending').all()) {\n  const r = { ...t, action: 'escalate', reason: '' };\n  const esc = reason => out.push({ json: { ...r, reason } });\n  const issue = hist[t.ticket_id];\n  if (!issue) { esc('не вдалося прочитати заявку'); continue; }\n  const author = String(issue.author && issue.author.id);\n  if (issue.status && issue.status.is_closed || ['17', '21'].includes(String(issue.status && issue.status.id))) {\n    out.push({ json: { ...r, action: 'cancel', reason: 'задачу закрито без підтвердження' } }); continue;\n  }\n  // коментар-підтвердження після того, як агент підготував зміну\n  const isWord = n => words.includes(String(n || '').trim().toLowerCase().replace(/[.!\\s]+$/, ''));\n  const notes = (issue.journals || []).filter(x => String(x.created_on) > String(t.prepared_at) && isWord(x.notes));\n  const ok = notes.filter(x => admins.has(String(x.user && x.user.id)) && String(x.user.id) !== author);\n  if (!ok.length) {\n    if (notes.length) { esc(`підтвердження написав ${notes[0].user.name}, але він не з «IT Адміни» або є автором заявки`); continue; }\n    if (Date.now() - Date.parse(t.prepared_at) > maxAge) { out.push({ json: { ...r, action: 'cancel', reason: `немає підтвердження понад ${cfg.pending_days} днів` } }); continue; }\n    continue; // ще чекаємо\n  }\n  r.approved_by = ok[0].user.name;\n  const hits = ad.filter(u => String(one(u.sAMAccountName)).toLowerCase() === t.plan.login);\n  if (hits.length !== 1) { esc(`логін ${t.plan.login} не знайдено в AD`); continue; }\n  const u = hits[0];\n  if (String(u.dn) !== t.plan.dn) { esc('обліковий запис в AD змінився після підготовки (інший DN)'); continue; }\n  if (!String(u.dn).toLowerCase().endsWith(scope)) { esc('обліковий запис поза дозволеним OU'); continue; }\n  const pobox = String(one(u.postOfficeBox) || '').trim().toLowerCase();\n  if (pobox !== (t.plan.old || '')) { esc('особиста пошта в AD змінилась після підготовки'); continue; }\n  r.action = 'set_mail'; r.dn = u.dn; r.new_mail = t.plan.new;\n  out.push({ json: r });\n}\nreturn out;"
+    "jsCode": "const cfg = $('Config').first().json;\nconst scope = ',' + String(cfg.scope_dn).toLowerCase();\nconst words = String(cfg.approve_words).toLowerCase().split(',').map(s => s.trim()).filter(Boolean);\nconst maxAge = Number(cfg.pending_days) * 86400000;\nconst admins = new Set((($('[Redmine] Get IT Admins').first().json.users) || []).map(u => String(u.id)));\nconst one = v => Array.isArray(v) ? v[0] : v;\nconst ad = $input.all().map(i => i.json).filter(j => j.sAMAccountName);\nconst hist = {};\nfor (const { json: h } of $('[Redmine] Get Ticket History').all()) { const i = h.issue || h; if (i.id) hist[i.id] = i; }\nconst out = [];\nfor (const { json: t } of $('Code: Match Pending').all()) {\n  const r = { ...t, action: 'escalate', reason: '' };\n  const esc = reason => out.push({ json: { ...r, reason } });\n  const issue = hist[t.ticket_id];\n  if (!issue) { esc('не вдалося прочитати заявку'); continue; }\n  const author = String(issue.author && issue.author.id);\n  if (issue.status && issue.status.is_closed || ['17', '21'].includes(String(issue.status && issue.status.id))) {\n    out.push({ json: { ...r, action: 'cancel', reason: 'задачу закрито без підтвердження' } }); continue;\n  }\n  // коментар-підтвердження після того, як агент підготував зміну\n  const isWord = n => words.includes(String(n || '').trim().toLowerCase().replace(/[.!\\s]+$/, ''));\n  const notes = (issue.journals || []).filter(x => String(x.created_on) > String(t.prepared_at) && isWord(x.notes));\n  const ok = notes.filter(x => admins.has(String(x.user && x.user.id)) && String(x.user.id) !== author);\n  if (!ok.length) {\n    if (notes.length) { esc(`підтвердження написав ${notes[0].user.name}, але він не з «IT Адміни» або є автором заявки`); continue; }\n    if (Date.now() - Date.parse(t.prepared_at) > maxAge) { out.push({ json: { ...r, action: 'cancel', reason: `немає підтвердження понад ${cfg.pending_days} днів` } }); continue; }\n    continue; // ще чекаємо\n  }\n  r.approved_by = ok[0].user.name; r.approver_id = ok[0].user.id;\n  const hits = ad.filter(u => String(one(u.sAMAccountName)).toLowerCase() === t.plan.login);\n  if (hits.length !== 1) { esc(`логін ${t.plan.login} не знайдено в AD`); continue; }\n  const u = hits[0];\n  if (String(u.dn) !== t.plan.dn) { esc('обліковий запис в AD змінився після підготовки (інший DN)'); continue; }\n  if (!String(u.dn).toLowerCase().endsWith(scope)) { esc('обліковий запис поза дозволеним OU'); continue; }\n  const pobox = String(one(u.postOfficeBox) || '').trim().toLowerCase();\n  if (pobox !== (t.plan.old || '')) { esc('особиста пошта в AD змінилась після підготовки'); continue; }\n  r.action = 'set_mail'; r.dn = u.dn; r.new_mail = t.plan.new;\n  out.push({ json: r });\n}\nreturn out;"
    },
    "type": "n8n-nodes-base.code",
    "typeVersion": 2,
@@ -230,7 +230,7 @@
     1760,
     0
    ],
-   "id": "4836e1df-e0c5-451a-b114-5a4ad022e55e",
+   "id": "162cc31e-fe07-541d-add6-a3d676becc0f",
    "name": "Code: Decide Apply"
   },
   {
@@ -264,7 +264,7 @@
     1980,
     0
    ],
-   "id": "bf220e24-2e2c-4159-83cd-07d6becda759",
+   "id": "dcdcfe26-391b-5467-91c7-006d00597b46",
    "name": "Apply Now?"
   },
   {
@@ -286,7 +286,7 @@
     2200,
     -160
    ],
-   "id": "c63bc2e3-073a-4e42-8920-5fce919cd0ce",
+   "id": "00cac149-89e4-5293-a411-6ae773b82724",
    "name": "[AD] Update Personal Mail",
    "credentials": {
     "ldap": {
@@ -308,7 +308,7 @@
     2420,
     -240
    ],
-   "id": "d11c17d8-e11a-43ad-8c6c-5222ff66c4ee",
+   "id": "796ec8c6-c396-5251-a28c-747a16af7903",
    "name": "Mark Done"
   },
   {
@@ -323,7 +323,7 @@
     2420,
     -80
    ],
-   "id": "f63b609c-1943-4d3b-9a29-99ba6985f510",
+   "id": "e16c9c06-61f8-5f74-b999-0fe3743a898d",
    "name": "Mark Failed"
   },
   {
@@ -336,12 +336,12 @@
     2640,
     0
    ],
-   "id": "9b224e89-289f-4b25-98cf-9dc5c2bf4e06",
+   "id": "9a5dd5e8-bb16-5256-a192-3b2ec572b8d3",
    "name": "Merge Results"
   },
   {
    "parameters": {
-    "jsCode": "const saluteOf = t => {  // як звертається автор заявки, якою мовою пише і як його звати\n  const desc = String(t.description || '');\n  const strip = x => String(x || '').replace(/https?:\\/\\/\\S+|\\S+@\\S+|\\b[\\w-]+(?:[._][\\w-]+)+\\b/g, ' ');\n  const txt = strip(desc).length >= 15 ? strip(desc) : strip(String(t.subject || '') + ' ' + desc);\n  const cyr = (txt.match(/[\\u0400-\\u04FF]/g) || []).length, lat = (txt.match(/[A-Za-z]/g) || []).length;\n  const lang = lat >= 8 && cyr * 10 < lat ? 'en' : 'uk';  // англійська, якщо кирилиці майже немає\n  const s = (desc || String(t.subject || '')).toLowerCase().replace(/^[^\\p{L}\\p{N}]+/u, '').slice(0, 80);\n  let hi;\n  if (lang === 'en') hi = /^good\\s+morning/.test(s) ? 'Good morning' : /^good\\s+afternoon/.test(s) ? 'Good afternoon' : /^good\\s+evening/.test(s) ? 'Good evening' : /^hi\\b/.test(s) ? 'Hi' : 'Hello';\n  else if (/^(доброго\\s+ранку|добрий\\s+ранок|доброе\\s+утро)/.test(s)) hi = 'Доброго ранку';\n  else if (/^(добрий\\s+день|доброго\\s+дня|добрый\\s+день)/.test(s)) hi = 'Добрий день';\n  else if (/^(добрий\\s+вечір|доброго\\s+вечора|добрый\\s+вечер)/.test(s)) hi = 'Добрий вечір';\n  else if (/^(вітаю|здрастуйте|здравствуйте)/.test(s)) hi = 'Вітаю';\n  else hi = 'Привіт';\n  const nm = String((t.author && t.author.name) || '').trim().split(/\\s+/);\n  const name = nm.length === 2 && /^[\\p{L}'’-]+$/u.test(nm[1]) ? nm[1] : '';  // у Redmine ім'я у форматі «Прізвище Ім'я»; інші формати без імені\n  return { lang, hi, name };\n};\nconst _kh = Number(new Intl.DateTimeFormat('en-GB', { timeZone: 'Europe/Kyiv', hour: 'numeric', hourCycle: 'h23' }).format(new Date()));\n// звертання, мова й ім'я автора: з Code: Parse Tickets (флоу-інструменти) або з тексту заявки (флоу Apply)\nconst _salOf = id => {\n  try { const p = $('Code: Parse Tickets').all().find(x => String(x.json.ticket_id) === String(id)); if (p && p.json.salute) return p.json.salute; } catch (e) {}\n  try { for (const { json: h } of $('[Redmine] Get Ticket History').all()) { const i = h.issue || h; if (String(i.id) === String(id)) return saluteOf(i); } } catch (e) {}\n  return { lang: 'uk', hi: 'Привіт', name: '' };\n};\n// лише для публічних відповідей людям (укр. або англ. за мовою заявки); приватні нотатки для адміністраторів без привітань\nconst polite = (uk, en, id) => {\n  const s = _salOf(id), nm = s.name ? ', ' + s.name : '';\n  return s.lang === 'en'\n    ? `${s.hi}${nm}! Thank you for your request.\\n\\n${en || uk}\\n\\n${_kh < 18 ? 'Have a nice day!' : 'Have a nice evening!'}`\n    : `${s.hi}${nm}! Дякуємо за звернення.\\n\\n${uk}\\n\\n${_kh < 18 ? 'Гарного дня!' : 'Гарного вечора!'}`;\n};\nconst cfg = $('Config').first().json;\nreturn $input.all().map(({ json: j }) => {\n  const p = j.plan || {};\n  const failed = j.done === 'no';\n  let note, noteEn = '', kind = 'set_mail', close = false, assign = false, details = j.reason || '';\n  if (j.action === 'set_mail' && !failed) {\n    close = true;\n    details = `${p.old || '(порожньо)'} -> ${p.new}, підтвердив ${j.approved_by}`;\n    note = `Особиста пошта для ${p.login} змінена, для генерації нового паролю скористайтеся порталом ${cfg.portal_url}`;\n    noteEn = `The personal email for ${p.login} has been changed. To generate a new password, use the portal ${cfg.portal_url}`;\n  } else if (j.action === 'cancel') {\n    kind = 'cancelled';\n    note = `Агент: зміну особистої пошти скасовано (${details}). Якщо вона ще потрібна, створіть нову заявку.`;\n  } else {\n    kind = 'escalate'; assign = true;\n    if (failed) details = `помилка AD під час зміни пошти: ${j.error}`;\n    note = `Агент: зміну пошти не виконано. Причина: ${details}. Потрібна перевірка людиною.`;\n  }\n  if (j.dry_run) {\n    note = `DRY RUN (змін не внесено). Агент ${kind === 'set_mail' ? 'змінив би пошту ' + p.login + ' на ' + p.new + ' і закрив би задачу' : 'не виконав би зміну. Причина: ' + details}.`;\n    close = false; assign = false;\n  }\n  return { json: { ticket_id: j.ticket_id, kind, note: (j.dry_run || kind !== 'set_mail') ? note : polite(note, noteEn, j.ticket_id), private: j.dry_run || kind !== 'set_mail', close, assign,\n                   logins: p.login || '', outcome: kind === 'set_mail' && !j.dry_run ? 'applied' : kind, details,\n                   payload: JSON.stringify(p), dry_run: j.dry_run, at: new Date().toISOString() } };\n});"
+    "jsCode": "const saluteOf = t => {  // як звертається автор заявки, якою мовою пише і як його звати\n  const desc = String(t.description || '');\n  const strip = x => String(x || '').replace(/https?:\\/\\/\\S+|\\S+@\\S+|\\b[\\w-]+(?:[._][\\w-]+)+\\b/g, ' ');\n  const txt = strip(desc).length >= 15 ? strip(desc) : strip(String(t.subject || '') + ' ' + desc);\n  const cyr = (txt.match(/[\\u0400-\\u04FF]/g) || []).length, lat = (txt.match(/[A-Za-z]/g) || []).length;\n  const lang = lat >= 8 && cyr * 10 < lat ? 'en' : 'uk';  // англійська, якщо кирилиці майже немає\n  const s = (desc || String(t.subject || '')).toLowerCase().replace(/^[^\\p{L}\\p{N}]+/u, '').slice(0, 80);\n  let hi;\n  if (lang === 'en') hi = /^good\\s+morning/.test(s) ? 'Good morning' : /^good\\s+afternoon/.test(s) ? 'Good afternoon' : /^good\\s+evening/.test(s) ? 'Good evening' : /^hi\\b/.test(s) ? 'Hi' : 'Hello';\n  else if (/^(доброго\\s+ранку|добрий\\s+ранок|доброе\\s+утро)/.test(s)) hi = 'Доброго ранку';\n  else if (/^(добрий\\s+день|доброго\\s+дня|добрый\\s+день)/.test(s)) hi = 'Добрий день';\n  else if (/^(добрий\\s+вечір|доброго\\s+вечора|добрый\\s+вечер)/.test(s)) hi = 'Добрий вечір';\n  else if (/^(вітаю|здрастуйте|здравствуйте)/.test(s)) hi = 'Вітаю';\n  else hi = 'Привіт';\n  const nm = String((t.author && t.author.name) || '').trim().split(/\\s+/);\n  const name = nm.length === 2 && /^[\\p{L}'’-]+$/u.test(nm[1]) ? nm[1] : '';  // у Redmine ім'я у форматі «Прізвище Ім'я»; інші формати без імені\n  return { lang, hi, name };\n};\nconst _kh = Number(new Intl.DateTimeFormat('en-GB', { timeZone: 'Europe/Kyiv', hour: 'numeric', hourCycle: 'h23' }).format(new Date()));\n// звертання, мова й ім'я автора: з Code: Parse Tickets (флоу-інструменти) або з тексту заявки (флоу Apply)\nconst _salOf = id => {\n  try { const p = $('Code: Parse Tickets').all().find(x => String(x.json.ticket_id) === String(id)); if (p && p.json.salute) return p.json.salute; } catch (e) {}\n  try { for (const { json: h } of $('[Redmine] Get Ticket History').all()) { const i = h.issue || h; if (String(i.id) === String(id)) return saluteOf(i); } } catch (e) {}\n  return { lang: 'uk', hi: 'Привіт', name: '' };\n};\n// лише для публічних відповідей людям (укр. або англ. за мовою заявки); приватні нотатки для адміністраторів без привітань\nconst polite = (uk, en, id) => {\n  const s = _salOf(id), nm = s.name ? ', ' + s.name : '';\n  return s.lang === 'en'\n    ? `${s.hi}${nm}! Thank you for your request.\\n\\n${en || uk}\\n\\n${_kh < 18 ? 'Have a nice day!' : 'Have a nice evening!'}`\n    : `${s.hi}${nm}! Дякуємо за звернення.\\n\\n${uk}\\n\\n${_kh < 18 ? 'Гарного дня!' : 'Гарного вечора!'}`;\n};\nconst cfg = $('Config').first().json;\nreturn $input.all().map(({ json: j }) => {\n  const p = j.plan || {};\n  const failed = j.done === 'no';\n  let note, noteEn = '', kind = 'set_mail', close = false, assign = false, details = j.reason || '';\n  if (j.action === 'set_mail' && !failed) {\n    close = true;\n    details = `${p.old || '(порожньо)'} -> ${p.new}, підтвердив ${j.approved_by}`;\n    note = `Особиста пошта для ${p.login} змінена, для генерації нового паролю скористайтеся порталом ${cfg.portal_url}`;\n    noteEn = `The personal email for ${p.login} has been changed. To generate a new password, use the portal ${cfg.portal_url}`;\n  } else if (j.action === 'cancel') {\n    kind = 'cancelled';\n    note = `Агент: зміну особистої пошти скасовано (${details}). Якщо вона ще потрібна, створіть нову заявку.`;\n  } else {\n    kind = 'escalate'; assign = true;\n    if (failed) details = `помилка AD під час зміни пошти: ${j.error}`;\n    note = `Агент: зміну пошти не виконано. Причина: ${details}. Потрібна перевірка людиною.`;\n  }\n  if (j.dry_run) {\n    note = `DRY RUN (змін не внесено). Агент ${kind === 'set_mail' ? 'змінив би пошту ' + p.login + ' на ' + p.new + ' і закрив би задачу' : 'не виконав би зміну. Причина: ' + details}.`;\n    close = false; assign = false;\n  }\n  return { json: { ticket_id: j.ticket_id, kind, note: (j.dry_run || kind !== 'set_mail') ? note : polite(note, noteEn, j.ticket_id), private: j.dry_run || kind !== 'set_mail', close, assign,\n                   logins: p.login || '', outcome: kind === 'set_mail' && !j.dry_run ? 'applied' : kind, details, approver_id: kind === 'set_mail' && !j.dry_run ? j.approver_id : undefined,\n                   payload: JSON.stringify(p), dry_run: j.dry_run, at: new Date().toISOString() } };\n});"
    },
    "type": "n8n-nodes-base.code",
    "typeVersion": 2,
@@ -349,7 +349,7 @@
     2860,
     0
    ],
-   "id": "e455078e-9adc-4e87-a6ef-c7912e336480",
+   "id": "090b2d6a-35e1-5be5-90f8-1f9f3f0ad157",
    "name": "Code: Build Report"
   },
   {
@@ -359,8 +359,16 @@
     "notes": "={{ $json.note }}",
     "private_notes": "={{ $json.private }}",
     "additionalFields": {
+     "customFields": {
+      "field": [
+       {
+        "id": "92",
+        "value": "={{ $json.close ? 'Восстановление доступа' : '' }}"
+       }
+      ]
+     },
      "status_id": "={{ $json.close ? $('Config').first().json.resolved_status_id : undefined }}",
-     "assigned_to_id": "={{ $json.assign ? $('Config').first().json.admins_group_id : undefined }}"
+     "assigned_to_id": "={{ $json.assign ? $('Config').first().json.admins_group_id : ($json.approver_id || undefined) }}"
     },
     "options": {}
    },
@@ -370,7 +378,7 @@
     3080,
     0
    ],
-   "id": "b6d378eb-922f-4a9e-aaa2-1650198d4d72",
+   "id": "ea5efdc9-2d16-5977-b06c-d7f7409b984c",
    "name": "[Redmine] Update Ticket",
    "credentials": {
     "redmineApi": {
@@ -485,7 +493,7 @@
     3300,
     0
    ],
-   "id": "c2457b1c-12cd-4be2-96d5-5eca7bb2adec",
+   "id": "33733d8b-ca6d-5c3d-9a7e-2c2de0913904",
    "name": "[Data Table] Log Result"
   }
  ],

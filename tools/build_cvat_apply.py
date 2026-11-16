@@ -5,15 +5,13 @@
 потім надсилає флоу 3 листами), вимкнення/увімкнення/видалення через інструмент Hetzner (видалення зі снепшотом).
 Перед виконанням у аудит пишеться рядок applying, щоб наступний запуск не виконав дію вдруге.
 
-Запуск: python tools/build_cvat_apply.py [--redmine-cred ID --redmine-name N --http-cred ID --http-name N --table-id ID]
+Збірка і викладка: python tools/flows.py (build | diff | push).
 """
-import argparse, json, uuid
-from pathlib import Path
+import json
+from common import Flow, HELPERS_JS as HELPERS
 import build_cvat
 import build_group_apply as BGA
 
-ROOT = Path(__file__).resolve().parent.parent
-HELPERS = BGA.HELPERS  # saluteOf, polite
 
 MATCH_JS = BGA.MATCH_JS.replace("r.kind !== 'group_add'", "!String(r.kind).startsWith('cvat_') || r.kind === 'cvat_escalate'").replace(
     "plan: p, users: p.users,", "plan: p, kind: r.kind,")
@@ -88,18 +86,8 @@ def build(rm_id, rm_name, http_id, http_name, table_id, hz_id="<HETZNER_CRED>", 
           deploy_id="<DEPLOY_FLOW_ID>", tool_id="<HETZNER_TOOL_ID>"):
     rmc = {"redmineApi": {"id": rm_id, "name": rm_name}}
     hz = {"httpBearerAuth": {"id": hz_id, "name": hz_name}}
-    nodes, conn = [], {}
-
-    def node(name, type_, params, x, y, ver=1, **extra):
-        n = {"parameters": params, "type": type_, "typeVersion": ver, "position": [x, y], "id": str(uuid.uuid4()), "name": name}
-        n.update(extra)
-        nodes.append(n)
-
-    def link(a, b, out=0, inp=0):
-        m = conn.setdefault(a, {"main": []})["main"]
-        while len(m) <= out:
-            m.append([])
-        m[out].append({"node": b, "type": "main", "index": inp})
+    f = Flow()
+    node, link, nodes, conn = f.node, f.link, f.nodes, f.conn
 
     RM = "n8n-nodes-redmine.redmine"
     table = {"__rl": True, "mode": "id", "value": table_id}
@@ -114,7 +102,7 @@ def build(rm_id, rm_name, http_id, http_name, table_id, hz_id="<HETZNER_CRED>", 
         "надсилає флоу 3), вимкнення, увімкнення або видалення зі снепшотом (інструмент Hetzner), відповідає авторові й закриває задачу.\n"
         "Перед виконанням пише в аудит рядок applying: повторно дія не запуститься. Закрита задача або 7 днів без підтвердження = скасовано.\n\n"
         "**DRY_RUN** (Config): true = нічого не змінює."), "height": 240, "width": 700}, -200, -340)
-    node("Every 5 Min", "n8n-nodes-base.scheduleTrigger", {"rule": {"interval": [{"field": "minutes", "minutesInterval": 5}]}}, 0, 0, ver=1.2)
+    f.every_5_min()
     node("Config", "n8n-nodes-base.set", {"assignments": {"assignments": [
         {"id": "a1", "name": "dry_run", "value": True, "type": "boolean"},
         {"id": "a2", "name": "approve_words", "value": "погоджую,підтверджую", "type": "string"},
@@ -122,8 +110,7 @@ def build(rm_id, rm_name, http_id, http_name, table_id, hz_id="<HETZNER_CRED>", 
         {"id": "a4", "name": "resolved_status_id", "value": "17", "type": "string"},
         {"id": "a5", "name": "admins_group_id", "value": "35", "type": "string"},
         {"id": "a6", "name": "redmine_url", "value": "<REDMINE_URL>", "type": "string"}]}, "options": {}}, 220, 0, ver=3.4)
-    node("[Data Table] Get Log", "n8n-nodes-base.dataTable", {"resource": "row", "operation": "get", "dataTableId": table,
-         "returnAll": True, "matchType": "anyCondition", "filters": {}}, 440, 0, ver=1.1, alwaysOutputData=True)
+    f.table_get("[Data Table] Get Log", table, 440)
     node("Code: Match Pending", "n8n-nodes-base.code", {"jsCode": MATCH_JS.strip()}, 660, 0, ver=2)
     node("[Redmine] Get Ticket History", RM, {"operation": "get", "issueId": "={{ $json.ticket_id }}", "include": ["journals"], "options": {}},
          880, 0, credentials=rmc)
@@ -162,12 +149,7 @@ def build(rm_id, rm_name, http_id, http_name, table_id, hz_id="<HETZNER_CRED>", 
          2860, -120, ver=4.2, credentials=hz, executeOnce=True, onError="continueRegularOutput")
     node("Merge Results", "n8n-nodes-base.merge", {"numberInputs": 2}, 3080, 0, ver=3.2)
     node("Code: Build Report", "n8n-nodes-base.code", {"jsCode": REPORT_JS.strip()}, 3300, 0, ver=2)
-    node("[Redmine] Update Ticket", RM, {"operation": "update", "issueId": "={{ $json.ticket_id }}", "notes": "={{ $json.note }}",
-         "private_notes": "={{ $json.private }}",
-         "additionalFields": {"customFields": {"field": [{"id": "92", "value": "={{ $json.close ? 'Создание нового сервера/сервиса/ресурса' : '' }}"}]},
-                              "status_id": "={{ $json.close ? $('Config').first().json.resolved_status_id : undefined }}",
-                              "assigned_to_id": "={{ $json.assign ? $('Config').first().json.admins_group_id : ($json.approver_id || undefined) }}"},
-         "options": {}}, 3520, 0, credentials=rmc, onError="continueRegularOutput")
+    f.update_ticket(rmc, 3520, issue_type="Создание нового сервера/сервиса/ресурса", approver=True)
     node("[Data Table] Log Result", "n8n-nodes-base.dataTable", {"resource": "row", "operation": "insert", "dataTableId": table, "columns": {
         "mappingMode": "defineBelow", "matchingColumns": [],
         "value": {c: "={{ $('Code: Build Report').item.json.%s }}" % c for c, _ in cols}, "schema": schema}, "options": {}}, 3740, 0, ver=1.1)
@@ -189,15 +171,3 @@ def build(rm_id, rm_name, http_id, http_name, table_id, hz_id="<HETZNER_CRED>", 
         if n["name"] in ("[Redmine] Get Ticket History", "[Redmine] Get IT Admins", "[Hetzner] Get Servers"):
             n.update({"retryOnFail": True, "maxTries": 3, "waitBetweenTries": 5000})
     return {"name": "Автоматизатор: CVAT Apply", "nodes": nodes, "connections": conn, "settings": {"executionOrder": "v1"}}
-
-
-if __name__ == "__main__":
-    ap = argparse.ArgumentParser()
-    for k, d in [("redmine-cred", "<REDMINE_CRED>"), ("redmine-name", "Redmine <ENV> account"), ("http-cred", "<REDMINE_HTTP_CRED>"),
-                 ("http-name", "Redmine HTTP header auth"), ("table-id", "<AUDIT_TABLE>")]:
-        ap.add_argument("--" + k, default=d)
-    ap.add_argument("--out", default=str(ROOT / "workflows" / "support-agent-cvat-apply.json"))
-    a = ap.parse_args()
-    wf = build(a.redmine_cred, a.redmine_name, a.http_cred, a.http_name, a.table_id)
-    Path(a.out).write_text(json.dumps(wf, ensure_ascii=False, indent=1), encoding="utf-8")
-    print("nodes:", len(wf["nodes"]), "->", a.out)

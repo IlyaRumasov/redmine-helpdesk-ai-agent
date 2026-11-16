@@ -3,7 +3,7 @@
  "nodes": [
   {
    "parameters": {
-    "content": "## Автоматизатор: Redmine Group\nКожні 5 хв бере нові нерозподілені задачі HelpDesk «додайте до проєкту/групи» з робочими адресами.\nЗнаходить людей у Redmine, перевіряє (активний, не адмін, ще не в групі) і пише приватну нотатку з планом.\nДодає в групу флоу Redmine Group Apply після коментаря «Погоджую» від учасника «IT Адміни» (не автора).\n\n**DRY_RUN** (Config): true = нічого не змінює в групах, лише нотатка й аудит.",
+    "content": "## Автоматизатор: Redmine Group\nКожні 5 хв бере нові нерозподілені задачі HelpDesk «додайте до проєкту/групи» з робочими адресами або логінами.\nЗнаходить людей у Redmine, перевіряє (активний, не адмін, ще не в групі) і пише приватну нотатку з планом.\nДодає в групу флоу Redmine Group Apply після коментаря «Погоджую» від учасника «IT Адміни» (не автора).\n\n**DRY_RUN** (Config): true = нічого не змінює в групах, лише нотатка й аудит.",
     "height": 200,
     "width": 640
    },
@@ -13,7 +13,7 @@
     -200,
     -300
    ],
-   "id": "9c5cb074-0ff3-4c99-a42b-6d6d2bb56c5c",
+   "id": "29de99ca-a373-5047-8a85-685d5122bfde",
    "name": "Sticky Note"
   },
   {
@@ -33,7 +33,7 @@
     0,
     0
    ],
-   "id": "941874a0-d2b7-4b07-a638-24cd5362d510",
+   "id": "2ecf5ff9-652f-5546-88cf-252c4aaadd1f",
    "name": "Every 5 Min"
   },
   {
@@ -98,7 +98,7 @@
     220,
     0
    ],
-   "id": "0df0d86e-a968-4388-9451-34f40722c7ee",
+   "id": "b0608e11-0d76-5387-822c-d02a3b309c02",
    "name": "Config"
   },
   {
@@ -120,7 +120,7 @@
     440,
     0
    ],
-   "id": "29cfe218-938f-482d-b763-6a87d3dd3f9f",
+   "id": "f566d7c5-ae43-5b9d-af49-174ac20ee1de",
    "name": "[Data Table] Get Processed",
    "alwaysOutputData": true
   },
@@ -141,7 +141,7 @@
     660,
     0
    ],
-   "id": "ccaaa7f1-66b9-4b84-89f9-9b1832e76e75",
+   "id": "8003ee1b-6a39-5a2b-aad4-fd97c33546b0",
    "name": "[Redmine] Get New Tickets",
    "credentials": {
     "redmineApi": {
@@ -155,7 +155,7 @@
   },
   {
    "parameters": {
-    "jsCode": "const saluteOf = t => {  // як звертається автор заявки, якою мовою пише і як його звати\n  const desc = String(t.description || '');\n  const strip = x => String(x || '').replace(/https?:\\/\\/\\S+|\\S+@\\S+|\\b[\\w-]+(?:[._][\\w-]+)+\\b/g, ' ');\n  const txt = strip(desc).length >= 15 ? strip(desc) : strip(String(t.subject || '') + ' ' + desc);\n  const cyr = (txt.match(/[\\u0400-\\u04FF]/g) || []).length, lat = (txt.match(/[A-Za-z]/g) || []).length;\n  const lang = lat >= 8 && cyr * 10 < lat ? 'en' : 'uk';  // англійська, якщо кирилиці майже немає\n  const s = (desc || String(t.subject || '')).toLowerCase().replace(/^[^\\p{L}\\p{N}]+/u, '').slice(0, 80);\n  let hi;\n  if (lang === 'en') hi = /^good\\s+morning/.test(s) ? 'Good morning' : /^good\\s+afternoon/.test(s) ? 'Good afternoon' : /^good\\s+evening/.test(s) ? 'Good evening' : /^hi\\b/.test(s) ? 'Hi' : 'Hello';\n  else if (/^(доброго\\s+ранку|добрий\\s+ранок|доброе\\s+утро)/.test(s)) hi = 'Доброго ранку';\n  else if (/^(добрий\\s+день|доброго\\s+дня|добрый\\s+день)/.test(s)) hi = 'Добрий день';\n  else if (/^(добрий\\s+вечір|доброго\\s+вечора|добрый\\s+вечер)/.test(s)) hi = 'Добрий вечір';\n  else if (/^(вітаю|здрастуйте|здравствуйте)/.test(s)) hi = 'Вітаю';\n  else hi = 'Привіт';\n  const nm = String((t.author && t.author.name) || '').trim().split(/\\s+/);\n  const name = nm.length === 2 && /^[\\p{L}'’-]+$/u.test(nm[1]) ? nm[1] : '';  // у Redmine ім'я у форматі «Прізвище Ім'я»; інші формати без імені\n  return { lang, hi, name };\n};\n\nconst cfg = $('Config').first().json;\nconst dry = cfg.dry_run === true || cfg.dry_run === 'true';\nconst seen = new Set($('[Data Table] Get Processed').all()\n  .filter(i => i.json.kind !== 'dispatch' && (dry || i.json.dry_run === false)).map(i => String(i.json.ticket_id)));\nconst out = [];\nfor (const t of ($input.first().json.issues || [])) {\n  if ((t.assigned_to && String(t.assigned_to.id) !== String(cfg.admins_group_id)) || seen.has(String(t.id))) continue;\n  const text = `${t.subject}\\n${t.description || ''}`.toLowerCase();\n  // чужі теми (Google, 2FA, паролі, розблокування) не чіпаємо\n  if (/(google|гугл|gmail|2fa|гостьов|парол|розблок|разблок|unlock)/.test(text)) continue;\n  const wants = /(доступ|призначи|додат|додай|надат|надайте|assign|add|access)/.test(text) && /(проєкт|проект|project|сотрудник|співробітник|груп)/.test(text);\n  const mails = [...new Set(text.match(/[\\w.+-]+@(?:example|example)\\.com/g) || [])];\n  if (!wants || !mails.length) continue;\n  const base = { ticket_id: t.id, salute: saluteOf(t), email: null, reason: '' };\n  if (mails.length > Number(cfg.max_users)) out.push({ ...base, kind: 'escalate', reason: `забагато адрес у заявці (${mails.length}), максимум ${cfg.max_users}` });\n  else for (const m of mails) out.push({ ...base, kind: 'check', email: m });\n}\nreturn out.map(json => ({ json }));"
+    "jsCode": "const saluteOf = t => {  // як звертається автор заявки, якою мовою пише і як його звати\n  const desc = String(t.description || '');\n  const strip = x => String(x || '').replace(/https?:\\/\\/\\S+|\\S+@\\S+|\\b[\\w-]+(?:[._][\\w-]+)+\\b/g, ' ');\n  const txt = strip(desc).length >= 15 ? strip(desc) : strip(String(t.subject || '') + ' ' + desc);\n  const cyr = (txt.match(/[\\u0400-\\u04FF]/g) || []).length, lat = (txt.match(/[A-Za-z]/g) || []).length;\n  const lang = lat >= 8 && cyr * 10 < lat ? 'en' : 'uk';  // англійська, якщо кирилиці майже немає\n  const s = (desc || String(t.subject || '')).toLowerCase().replace(/^[^\\p{L}\\p{N}]+/u, '').slice(0, 80);\n  let hi;\n  if (lang === 'en') hi = /^good\\s+morning/.test(s) ? 'Good morning' : /^good\\s+afternoon/.test(s) ? 'Good afternoon' : /^good\\s+evening/.test(s) ? 'Good evening' : /^hi\\b/.test(s) ? 'Hi' : 'Hello';\n  else if (/^(доброго\\s+ранку|добрий\\s+ранок|доброе\\s+утро)/.test(s)) hi = 'Доброго ранку';\n  else if (/^(добрий\\s+день|доброго\\s+дня|добрый\\s+день)/.test(s)) hi = 'Добрий день';\n  else if (/^(добрий\\s+вечір|доброго\\s+вечора|добрый\\s+вечер)/.test(s)) hi = 'Добрий вечір';\n  else if (/^(вітаю|здрастуйте|здравствуйте)/.test(s)) hi = 'Вітаю';\n  else hi = 'Привіт';\n  const nm = String((t.author && t.author.name) || '').trim().split(/\\s+/);\n  const name = nm.length === 2 && /^[\\p{L}'’-]+$/u.test(nm[1]) ? nm[1] : '';  // у Redmine ім'я у форматі «Прізвище Ім'я»; інші формати без імені\n  return { lang, hi, name };\n};\n\nconst cfg = $('Config').first().json;\nconst dry = cfg.dry_run === true || cfg.dry_run === 'true';\n// радник лише підказує, тому його рядок не блокує виконання\nconst seen = new Set($('[Data Table] Get Processed').all()\n  .filter(i => !['dispatch', 'advisor'].includes(i.json.kind) && (dry || i.json.dry_run === false)).map(i => String(i.json.ticket_id)));\nconst NOT_LOGIN = /^(com|ua|org|net|io|pdf|docx?|xlsx?|png|jpe?g|txt|md|js|py|json|csv|zip)$/;\nconst out = [];\nfor (const t of ($input.first().json.issues || [])) {\n  if ((t.assigned_to && String(t.assigned_to.id) !== String(cfg.admins_group_id)) || seen.has(String(t.id))) continue;\n  const text = `${t.subject}\\n${t.description || ''}`.toLowerCase();\n  // чужі теми (Google, 2FA, паролі, розблокування) не чіпаємо\n  if (/(google|гугл|gmail|2fa|гостьов|парол|розблок|разблок|unlock)/.test(text)) continue;\n  const wants = /(доступ|призначи|додат|додай|надат|надайте|assign|add|access)/.test(text) && /(проєкт|проект|project|сотрудник|співробітник|груп)/.test(text);\n  const mails = [...new Set(text.match(/[\\w.+-]+@(?:example|example)\\.com/g) || [])];\n  // логіни AD виду w.muriithi, g.ngaari_1: шукаємо в тексті без пошт і посилань\n  const rest = text.replace(/[\\w.+-]+@[\\w.-]+/g, ' ').replace(/https?:\\S+/g, ' ');\n  const logins = [...new Set((rest.match(/(?<![\\w.-])[a-z][a-z0-9_-]*\\.[a-z][a-z0-9_-]*(?![\\w-])/g) || [])\n    .filter(x => !NOT_LOGIN.test(x.split('.').pop())))];\n  const keys = [...mails, ...logins.filter(l => !mails.some(m => m.startsWith(l + '@')))];\n  if (!wants || !keys.length) continue;\n  const base = { ticket_id: t.id, salute: saluteOf(t), key: null, reason: '' };\n  if (keys.length > Number(cfg.max_users)) out.push({ ...base, kind: 'escalate', reason: `забагато людей у заявці (${keys.length}), максимум ${cfg.max_users}` });\n  else for (const k of keys) out.push({ ...base, kind: 'check', key: k });\n}\nreturn out.map(json => ({ json }));"
    },
    "type": "n8n-nodes-base.code",
    "typeVersion": 2,
@@ -163,12 +163,12 @@
     880,
     0
    ],
-   "id": "a160dc4c-468b-47f5-8b13-ba080c78f37b",
+   "id": "65c2928b-0200-5d94-bf8c-c043860f999c",
    "name": "Code: Parse Tickets"
   },
   {
    "parameters": {
-    "url": "={{ $('Config').first().json.redmine_url + '/users.json?limit=5&name=' + encodeURIComponent($json.email || '__none__') }}",
+    "url": "={{ $('Config').first().json.redmine_url + '/users.json?limit=5&name=' + encodeURIComponent($json.key || '__none__') }}",
     "authentication": "genericCredentialType",
     "genericAuthType": "httpHeaderAuth",
     "options": {
@@ -186,7 +186,7 @@
     1100,
     0
    ],
-   "id": "ce80f00e-9cd1-48a4-b1a1-eec07918b1ea",
+   "id": "c1248983-f0e9-57c0-a361-2bf00ae47611",
    "name": "[Redmine] Find User",
    "credentials": {
     "httpHeaderAuth": {
@@ -201,7 +201,7 @@
   },
   {
    "parameters": {
-    "url": "={{ $('Config').first().json.redmine_url + '/users/' + ((((($json.body || {}).users) || []).find(x => String(x.mail || '').toLowerCase() === $('Code: Parse Tickets').item.json.email) || {}).id || 0) + '.json?include=groups' }}",
+    "url": "={{ $('Config').first().json.redmine_url + '/users/' + ((((($json.body || {}).users) || []).find(x => String(x.mail || '').toLowerCase() === $('Code: Parse Tickets').item.json.key || String(x.login || '').toLowerCase() === $('Code: Parse Tickets').item.json.key) || {}).id || 0) + '.json?include=groups' }}",
     "authentication": "genericCredentialType",
     "genericAuthType": "httpHeaderAuth",
     "options": {
@@ -219,7 +219,7 @@
     1320,
     0
    ],
-   "id": "ba6479a7-d677-41b2-81e5-5ca25fae6c00",
+   "id": "1aa63db2-a9ca-50bd-b9e8-7220860662b1",
    "name": "[Redmine] Get User Groups",
    "credentials": {
     "httpHeaderAuth": {
@@ -234,7 +234,7 @@
   },
   {
    "parameters": {
-    "jsCode": "const cfg = $('Config').first().json;\nconst dry = cfg.dry_run === true || cfg.dry_run === 'true';\nconst items = $('Code: Parse Tickets').all();\nconst found = $('[Redmine] Find User').all();\nconst groups = $input.all();\nreturn items.map(({ json: t }, i) => {\n  const r = { ...t, dry_run: dry, action: 'skip' };\n  if (t.kind === 'escalate') return { json: { ...r, action: 'escalate' } };\n  const u = (((found[i].json.body || {}).users) || []).find(x => String(x.mail || '').toLowerCase() === t.email);\n  if (!u) return { json: { ...r, reason: `${t.email}: не знайдено серед активних у Redmine (людина могла ще жодного разу не входити під корпоративним обліковим записом)` } };\n  const full = (groups[i].json.body || {}).user || {};\n  const name = `${u.lastname || ''} ${u.firstname || ''}`.trim();\n  Object.assign(r, { user_id: u.id, name });\n  if (u.admin) return { json: { ...r, reason: `${name}: адміністратор Redmine, групу змінює тільки людина` } };\n  if ((full.groups || []).some(g => String(g.id) === String(cfg.group_id))) return { json: { ...r, action: 'already', reason: `${name}: уже в групі «${cfg.group_name}»` } };\n  return { json: { ...r, action: 'add' } };\n});"
+    "jsCode": "const cfg = $('Config').first().json;\nconst dry = cfg.dry_run === true || cfg.dry_run === 'true';\nconst items = $('Code: Parse Tickets').all();\nconst found = $('[Redmine] Find User').all();\nconst groups = $input.all();\nreturn items.map(({ json: t }, i) => {\n  const r = { ...t, dry_run: dry, action: 'skip' };\n  if (t.kind === 'escalate') return { json: { ...r, action: 'escalate' } };\n  const u = (((found[i].json.body || {}).users) || []).find(x => String(x.mail || '').toLowerCase() === t.key || String(x.login || '').toLowerCase() === t.key);\n  if (!u) return { json: { ...r, reason: `${t.key}: не знайдено серед активних у Redmine (людина могла ще жодного разу не входити під корпоративним обліковим записом)` } };\n  const full = (groups[i].json.body || {}).user || {};\n  const name = `${u.lastname || ''} ${u.firstname || ''}`.trim();\n  Object.assign(r, { user_id: u.id, name, email: u.mail || t.key });\n  if (u.admin) return { json: { ...r, reason: `${name}: адміністратор Redmine, групу змінює тільки людина` } };\n  if ((full.groups || []).some(g => String(g.id) === String(cfg.group_id))) return { json: { ...r, action: 'already', reason: `${name}: уже в групі «${cfg.group_name}»` } };\n  return { json: { ...r, action: 'add' } };\n});"
    },
    "type": "n8n-nodes-base.code",
    "typeVersion": 2,
@@ -242,7 +242,7 @@
     1540,
     0
    ],
-   "id": "b26cab24-5518-4f35-a7e7-6ea57a5d5ddc",
+   "id": "6ad6d97a-4862-5073-a4ac-a6e46d90b1a1",
    "name": "Code: Decide Group Action"
   },
   {
@@ -255,7 +255,7 @@
     1760,
     0
    ],
-   "id": "c060c17a-42d1-4f17-a55a-222e342fb85f",
+   "id": "d776b110-923e-513c-b820-6a5cbee20385",
    "name": "Code: Build Report"
   },
   {
@@ -275,7 +275,7 @@
     1980,
     0
    ],
-   "id": "ea02fbe4-837d-4d3f-9bed-0b1f95fb2eaf",
+   "id": "d1294959-f5ee-5a91-8708-0e2aa28097e5",
    "name": "[Redmine] Update Ticket",
    "credentials": {
     "redmineApi": {
@@ -390,7 +390,7 @@
     2200,
     0
    ],
-   "id": "7b6d84b8-e085-476e-a516-e0695867e2a4",
+   "id": "1694049d-2210-52d6-aa75-cb1c78214e14",
    "name": "[Data Table] Log Result"
   }
  ],

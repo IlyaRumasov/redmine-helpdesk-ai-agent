@@ -6,12 +6,11 @@
 Аудит: kind cvat_deploy|cvat_resume|cvat_pause|cvat_close, outcome awaiting_approval, payload = JSON плану.
 Заявки про несправності, оновлення, S3, паролі та консультації не чіпає: їх обробляють люди.
 
-Запуск: python tools/build_cvat.py [--redmine-cred ID --redmine-name N --http-cred ID --http-name N --table-id ID]
+Збірка і викладка: python tools/flows.py (build | diff | push).
 """
-import argparse, json, uuid
-from pathlib import Path
+import json
+from common import Flow
 
-ROOT = Path(__file__).resolve().parent.parent
 
 PARSE_JS = r"""
 const cfg = $('Config').first().json;
@@ -98,18 +97,8 @@ def build(rm_id, rm_name, http_id, http_name, table_id, hz_id="<HETZNER_CRED>", 
     rmc = {"redmineApi": {"id": rm_id, "name": rm_name}}
     hc = {"httpHeaderAuth": {"id": http_id, "name": http_name}}
     hz = {"httpBearerAuth": {"id": hz_id, "name": hz_name}}
-    nodes, conn = [], {}
-
-    def node(name, type_, params, x, y, ver=1, **extra):
-        n = {"parameters": params, "type": type_, "typeVersion": ver, "position": [x, y], "id": str(uuid.uuid4()), "name": name}
-        n.update(extra)
-        nodes.append(n)
-
-    def link(a, b, out=0, inp=0):
-        m = conn.setdefault(a, {"main": []})["main"]
-        while len(m) <= out:
-            m.append([])
-        m[out].append({"node": b, "type": "main", "index": inp})
+    f = Flow()
+    node, link, nodes, conn = f.node, f.link, f.nodes, f.conn
 
     RM = "n8n-nodes-redmine.redmine"
     cfgv = lambda k: "={{ $('Config').first().json.%s }}" % k
@@ -123,7 +112,7 @@ def build(rm_id, rm_name, http_id, http_name, table_id, hz_id="<HETZNER_CRED>", 
         "Виконує флоу CVAT Apply після коментаря «Погоджую» від учасника «IT Адміни» (не автора).\n"
         "Несправності, оновлення, S3, паролі й консультації не чіпає.\n\n"
         "**DRY_RUN** (Config): true = нічого не змінює, лише нотатка й аудит."), "height": 220, "width": 640}, -200, -320)
-    node("Every 5 Min", "n8n-nodes-base.scheduleTrigger", {"rule": {"interval": [{"field": "minutes", "minutesInterval": 5}]}}, 0, 0, ver=1.2)
+    f.every_5_min()
     node("Config", "n8n-nodes-base.set", {"assignments": {"assignments": [
         {"id": "a1", "name": "dry_run", "value": True, "type": "boolean"},
         {"id": "a2", "name": "project_id", "value": "<PROJECT_ID>", "type": "string"},
@@ -131,8 +120,7 @@ def build(rm_id, rm_name, http_id, http_name, table_id, hz_id="<HETZNER_CRED>", 
         {"id": "a4", "name": "redmine_url", "value": "<REDMINE_URL>", "type": "string"},
         {"id": "a5", "name": "server_type", "value": "cpx42", "type": "string"},
         {"id": "a6", "name": "admins_group_id", "value": "35", "type": "string"}]}, "options": {}}, 220, 0, ver=3.4)
-    node("[Data Table] Get Processed", "n8n-nodes-base.dataTable", {"resource": "row", "operation": "get", "dataTableId": table,
-         "returnAll": True, "matchType": "anyCondition", "filters": {}}, 440, 0, ver=1.1, alwaysOutputData=True)
+    f.table_get("[Data Table] Get Processed", table, 440)
     node("[Redmine] Get New Tickets", RM, {"operation": "getAll", "returnAll": True, "filters": {
          "project_id": cfgv("project_id"), "tracker_id": cfgv("tracker_id"), "status_id": "1"}, "options": {}}, 660, 0, credentials=rmc)
     node("Code: Parse Tickets", "n8n-nodes-base.code", {"jsCode": PARSE_JS.strip()}, 880, 0, ver=2)
@@ -144,17 +132,8 @@ def build(rm_id, rm_name, http_id, http_name, table_id, hz_id="<HETZNER_CRED>", 
          1320, 0, ver=4.2, credentials=hz, executeOnce=True, onError="continueRegularOutput")
     node("Code: Plan", "n8n-nodes-base.code", {"jsCode": PLAN_JS.strip()}, 1540, 0, ver=2)
     node("Code: Build Report", "n8n-nodes-base.code", {"jsCode": REPORT_JS.strip()}, 1760, 0, ver=2)
-    node("[Redmine] Update Ticket", RM, {"operation": "update", "issueId": "={{ $json.ticket_id }}", "notes": "={{ $json.note }}",
-         "private_notes": "={{ $json.private }}",
-         "additionalFields": {"assigned_to_id": "={{ $json.assign ? $('Config').first().json.admins_group_id : undefined }}"},
-         "options": {}}, 1980, 0, credentials=rmc, onError="continueRegularOutput")
-    cols = [("ticket_id", "number"), ("kind", "string"), ("logins", "string"), ("outcome", "string"), ("dry_run", "boolean"),
-            ("details", "string"), ("at", "string"), ("payload", "string")]
-    node("[Data Table] Log Result", "n8n-nodes-base.dataTable", {"resource": "row", "operation": "insert", "dataTableId": table, "columns": {
-        "mappingMode": "defineBelow", "matchingColumns": [],
-        "value": {c: "={{ $('Code: Build Report').item.json.%s }}" % c for c, _ in cols},
-        "schema": [{"id": c, "displayName": c, "required": False, "defaultMatch": False, "display": True, "type": t, "canBeUsedToMatch": True} for c, t in cols]},
-        "options": {}}, 2200, 0, ver=1.1)
+    f.update_ticket(rmc, 1980)
+    f.log_result(table, 2200)
     for a, b in [("Every 5 Min", "Config"), ("Config", "[Data Table] Get Processed"), ("[Data Table] Get Processed", "[Redmine] Get New Tickets"),
                  ("[Redmine] Get New Tickets", "Code: Parse Tickets"), ("Code: Parse Tickets", "[Redmine] Get Author"),
                  ("[Redmine] Get Author", "[Hetzner] List Servers"), ("[Hetzner] List Servers", "Code: Plan"), ("Code: Plan", "Code: Build Report"),
@@ -164,15 +143,3 @@ def build(rm_id, rm_name, http_id, http_name, table_id, hz_id="<HETZNER_CRED>", 
         if n["name"] in ("[Redmine] Get New Tickets", "[Redmine] Get Author", "[Hetzner] List Servers"):
             n.update({"retryOnFail": True, "maxTries": 3, "waitBetweenTries": 5000})
     return {"name": "Автоматизатор: CVAT", "nodes": nodes, "connections": conn, "settings": {"executionOrder": "v1"}}
-
-
-if __name__ == "__main__":
-    ap = argparse.ArgumentParser()
-    for k, d in [("redmine-cred", "<REDMINE_CRED>"), ("redmine-name", "Redmine <ENV> account"), ("http-cred", "<REDMINE_HTTP_CRED>"),
-                 ("http-name", "Redmine HTTP header auth"), ("table-id", "<AUDIT_TABLE>")]:
-        ap.add_argument("--" + k, default=d)
-    ap.add_argument("--out", default=str(ROOT / "workflows" / "support-agent-cvat.json"))
-    a = ap.parse_args()
-    wf = build(a.redmine_cred, a.redmine_name, a.http_cred, a.http_name, a.table_id)
-    Path(a.out).write_text(json.dumps(wf, ensure_ascii=False, indent=1), encoding="utf-8")
-    print("nodes:", len(wf["nodes"]), "->", a.out)
