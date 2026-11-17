@@ -23,7 +23,7 @@ for (const t of ($input.first().json.issues || [])) {
   const text = `${t.subject}\n${t.description || ''}`.toLowerCase();
   // чужі теми (Google, 2FA, паролі, розблокування) не чіпаємо
   if (/(google|гугл|gmail|2fa|гостьов|парол|розблок|разблок|unlock)/.test(text)) continue;
-  const wants = /(доступ|призначи|додат|додай|надат|надайте|assign|add|access)/.test(text) && /(проєкт|проект|project|сотрудник|співробітник|груп)/.test(text);
+  const wants = /(доступ|признач|додат|додай|надат|надайте|assign|add|access)/.test(text) && /(проєкт|проект|project|сотрудник|співробітник|груп)/.test(text);
   const mails = [...new Set(text.match(/[\w.+-]+@(?:example|example)\.com/g) || [])];
   // логіни AD виду w.muriithi, g.ngaari_1: шукаємо в тексті без пошт і посилань
   const rest = text.replace(/[\w.+-]+@[\w.-]+/g, ' ').replace(/https?:\S+/g, ' ');
