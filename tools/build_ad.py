@@ -20,7 +20,7 @@ const everyone = allowed.includes('*');  // '*' у Config = заявки від 
 const seen = new Set($('[Data Table] Get Processed').all()
   .filter(i => i.json.kind !== 'dispatch' && (dry || i.json.dry_run === false)).map(i => String(i.json.ticket_id)));
 const OWN = /@(example|example)\.(com|tech|us|eu)$/;
-const DOMAIN = /\.(com|net|org|tech|us|eu|io|ua|ai|dev|ru|pl)$/;
+const DOMAIN = /\.(com|net|org|tech|us|eu|io|ua|ai|dev|ru|pl|png|jpe?g|gif|webp|bmp|heic|pdf|docx?|xlsx?|csv|txt|log|zip|rar|7z|eml|msg)$/;  // домени й імена вкладень (clipboard-….png) — не логіни
 const out = [];
 for (const t of ($input.first().json.issues || [])) {
   // група «IT Адміни» (admins_group_id) = виконавець за замовчуванням, заявка ще нерозподілена
